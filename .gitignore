@@ -1,0 +1,5 @@
+# Raw ESPN responses: other league members' names and ids. Regenerate with
+# `go run ./cmd/fetchfixtures`.
+testdata/fixtures/
+
+.claude/settings.local.json
