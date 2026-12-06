@@ -1,13 +1,15 @@
 # fbball_tui
 
-A terminal viewer for an ESPN fantasy basketball league.
+A terminal app for viewing an ESPN fantasy basketball league.
 
-## ESPN credentials
+## Setup
 
-The ESPN API needs two cookies from a logged-in browser session, `espn_s2`
-and `SWID`, plus your league id. Find the cookies in your browser's dev tools
-(Application > Cookies > espn.com) and the league id in the league URL
-(`leagueId=...`). Store all three in the macOS Keychain:
+The app reads two ESPN cookies, `espn_s2` and `SWID`, and your league id from the macOS Keychain.
+
+1. Log in to espn.com in your browser.
+2. Open the browser's developer tools. Go to the Application tab, then Cookies, then espn.com. Copy the values of `espn_s2` and `SWID`.
+3. Copy the league id from the `leagueId=` part of your league's URL.
+4. Store all three in the Keychain:
 
 ```sh
 security add-generic-password -U -s fbball_tui -a espn_s2 -w 'AEB...your espn_s2...'
@@ -15,18 +17,6 @@ security add-generic-password -U -s fbball_tui -a swid -w '{XXXXXXXX-XXXX-XXXX-X
 security add-generic-password -U -s fbball_tui -a league_id -w '12345678'
 ```
 
-`-U` updates an existing entry, so rerun the `espn_s2` line when the cookie
-expires. An expired cookie shows up as `espn.ErrUnauthorized`.
+The `-U` flag replaces an existing entry. When the `espn_s2` cookie expires, copy the new value from the browser and rerun the first line.
 
-## Fixtures and tests
-
-The tests in `espn/` decode saved ESPN responses and never touch the
-network. Save fresh responses from your live league first:
-
-```sh
-go run ./cmd/fetchfixtures          # writes testdata/fixtures/*.json
-go vet ./... && go test ./...
-```
-
-`testdata/fixtures/` is git-ignored because it holds other league members'
-names. Without it, the fixture tests skip.
+The ESPN client is in `espn/`. Its tests and saved responses are described in [espn/README.md](espn/README.md).
