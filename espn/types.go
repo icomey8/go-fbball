@@ -1,0 +1,220 @@
+package espn
+
+import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+)
+
+// These structs mirror ESPN's JSON and decode only the fields a viewer needs.
+// ESPN sends far more; encoding/json skips anything not listed here.
+// Map keys that ESPN sends as numeric strings ("42") decode as ints.
+
+type League struct {
+	ID              int      `json:"id"`
+	SeasonID        int      `json:"seasonId"`
+	ScoringPeriodID int      `json:"scoringPeriodId"` // today: one scoring period is one day
+	Settings        Settings `json:"settings"`
+	Status          Status   `json:"status"`
+	Teams           []Team   `json:"teams"`
+	Members         []Member `json:"members"`
+}
+
+type Settings struct {
+	Name             string           `json:"name"`
+	Size             int              `json:"size"`
+	ScoringSettings  ScoringSettings  `json:"scoringSettings"`
+	ScheduleSettings ScheduleSettings `json:"scheduleSettings"`
+	RosterSettings   RosterSettings   `json:"rosterSettings"`
+}
+
+type ScoringSettings struct {
+	ScoringType  string        `json:"scoringType"` // e.g. "H2H_POINTS"
+	ScoringItems []ScoringItem `json:"scoringItems"`
+}
+
+// ScoringItem is the fantasy points one unit of a stat is worth.
+type ScoringItem struct {
+	StatID int     `json:"statId"` // key into StatNames
+	Points float64 `json:"points"`
+}
+
+type ScheduleSettings struct {
+	MatchupPeriodCount int `json:"matchupPeriodCount"`
+	PlayoffTeamCount   int `json:"playoffTeamCount"`
+	// MatchupPeriods maps a matchup period to the schedule period(s) it spans.
+	// These are week numbers, not scoring period (day) ids; use
+	// MatchupSide.PointsByScoringPeriod to find a matchup's days.
+	MatchupPeriods map[int][]int `json:"matchupPeriods"`
+}
+
+type RosterSettings struct {
+	LineupSlotCounts map[int]int `json:"lineupSlotCounts"` // lineup slot id -> slots
+}
+
+type Status struct {
+	CurrentMatchupPeriod int  `json:"currentMatchupPeriod"`
+	FirstScoringPeriod   int  `json:"firstScoringPeriod"`
+	FinalScoringPeriod   int  `json:"finalScoringPeriod"`
+	LatestScoringPeriod  int  `json:"latestScoringPeriod"`
+	IsActive             bool `json:"isActive"`
+}
+
+type Member struct {
+	ID          string `json:"id"` // SWID-style GUID; matches Team.Owners
+	DisplayName string `json:"displayName"`
+	FirstName   string `json:"firstName"`
+	LastName    string `json:"lastName"`
+}
+
+type Team struct {
+	ID           int      `json:"id"`
+	Abbrev       string   `json:"abbrev"`
+	Name         string   `json:"name"`
+	Logo         string   `json:"logo"`
+	Owners       []string `json:"owners"` // Member ids
+	PrimaryOwner string   `json:"primaryOwner"`
+	Points       float64  `json:"points"`
+	PlayoffSeed  int      `json:"playoffSeed"` // current standings position
+	// RankCalculatedFinal is the final standing once the season ends; 0 before.
+	RankCalculatedFinal int `json:"rankCalculatedFinal"`
+	Record              struct {
+		Overall Record `json:"overall"`
+	} `json:"record"`
+}
+
+type Record struct {
+	Wins          int     `json:"wins"`
+	Losses        int     `json:"losses"`
+	Ties          int     `json:"ties"`
+	Percentage    float64 `json:"percentage"`
+	GamesBack     float64 `json:"gamesBack"`
+	PointsFor     float64 `json:"pointsFor"`
+	PointsAgainst float64 `json:"pointsAgainst"`
+	StreakLength  int     `json:"streakLength"`
+	StreakType    string  `json:"streakType"` // "WIN", "LOSS", "TIE"
+}
+
+type TeamRoster struct {
+	TeamID int    `json:"id"`
+	Roster Roster `json:"roster"`
+}
+
+type Roster struct {
+	AppliedStatTotal float64       `json:"appliedStatTotal"` // fantasy points for the requested period
+	Entries          []RosterEntry `json:"entries"`
+}
+
+type RosterEntry struct {
+	PlayerID        int        `json:"playerId"`
+	LineupSlotID    int        `json:"lineupSlotId"`    // key into LineupSlots
+	AcquisitionType string     `json:"acquisitionType"` // "DRAFT", "ADD", "TRADE", ...
+	PlayerPoolEntry PoolPlayer `json:"playerPoolEntry"`
+}
+
+// PoolPlayer is a player as the league sees them: rostered, free agent, or on waivers.
+type PoolPlayer struct {
+	ID               int     `json:"id"`
+	OnTeamID         int     `json:"onTeamId"` // 0 when not rostered
+	Status           string  `json:"status"`   // "ONTEAM", "FREEAGENT", "WAIVERS"
+	AppliedStatTotal float64 `json:"appliedStatTotal"`
+	Player           Player  `json:"player"`
+}
+
+type Player struct {
+	ID                int         `json:"id"`
+	FullName          string      `json:"fullName"`
+	DefaultPositionID int         `json:"defaultPositionId"` // key into Positions
+	EligibleSlots     []int       `json:"eligibleSlots"`     // keys into LineupSlots
+	ProTeamID         int         `json:"proTeamId"`         // key into ProTeams
+	InjuryStatus      string      `json:"injuryStatus"`      // key into InjuryStatuses
+	Injured           bool        `json:"injured"`
+	Ownership         Ownership   `json:"ownership"`
+	Stats             []StatSplit `json:"stats"`
+}
+
+type Ownership struct {
+	PercentOwned   float64 `json:"percentOwned"`
+	PercentStarted float64 `json:"percentStarted"`
+}
+
+// StatSplit is one slice of a player's stats. ID encodes the slice: two
+// digits from StatSplits ("00" season totals, "10" projections, "05" one
+// game) followed by the season, or by a game id for "05".
+type StatSplit struct {
+	ID              string   `json:"id"`
+	SeasonID        int      `json:"seasonId"`
+	ScoringPeriodID int      `json:"scoringPeriodId"` // the day, for single-game splits; else 0
+	StatSourceID    int      `json:"statSourceId"`    // 0 actual, 1 projected
+	StatSplitTypeID int      `json:"statSplitTypeId"` // 0 season, 1 last 7, 2 last 15, 3 last 30, 5 game
+	AppliedTotal    float64  `json:"appliedTotal"`    // fantasy points
+	AppliedAverage  float64  `json:"appliedAverage"`  // fantasy points per game
+	Stats           StatLine `json:"stats"`
+	AverageStats    StatLine `json:"averageStats"`
+}
+
+// StatLine maps StatNames ids to values. ESPN sends a ratio stat whose
+// denominator is zero (A/TO with no turnovers) as the string "Infinity";
+// it decodes as +Inf.
+type StatLine map[int]float64
+
+func (s *StatLine) UnmarshalJSON(data []byte) error {
+	var raw map[int]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*s = make(StatLine, len(raw))
+	for id, v := range raw {
+		var f float64
+		if err := json.Unmarshal(v, &f); err != nil {
+			var text string
+			if json.Unmarshal(v, &text) != nil {
+				return fmt.Errorf("stat %d: %s is neither a number nor a string", id, v)
+			}
+			if f, err = strconv.ParseFloat(text, 64); err != nil {
+				return fmt.Errorf("stat %d: %w", id, err)
+			}
+		}
+		(*s)[id] = f
+	}
+	return nil
+}
+
+type Matchup struct {
+	ID              int          `json:"id"`
+	MatchupPeriodID int          `json:"matchupPeriodId"`
+	Winner          string       `json:"winner"` // "HOME", "AWAY", "TIE", "UNDECIDED"
+	Home            MatchupSide  `json:"home"`
+	Away            *MatchupSide `json:"away"` // nil on a bye
+}
+
+type MatchupSide struct {
+	TeamID int `json:"teamId"`
+	// TotalPoints is the settled score; TotalPointsLive adds games in progress.
+	TotalPoints     float64 `json:"totalPoints"`
+	TotalPointsLive float64 `json:"totalPointsLive"`
+	// PointsByScoringPeriod maps each day of the matchup to that day's points.
+	PointsByScoringPeriod map[int]float64 `json:"pointsByScoringPeriod"`
+	// RosterForMatchupPeriod has each player's points for the whole matchup;
+	// RosterForCurrentScoringPeriod has the lineup and points for the
+	// requested day only.
+	RosterForMatchupPeriod        Roster `json:"rosterForMatchupPeriod"`
+	RosterForCurrentScoringPeriod Roster `json:"rosterForCurrentScoringPeriod"`
+}
+
+// Activity is one league transaction (an add, drop, trade, or lineup move).
+type Activity struct {
+	ID       string            `json:"id"`
+	Date     int64             `json:"date"` // Unix milliseconds
+	Messages []ActivityMessage `json:"messages"`
+}
+
+// ActivityMessage is one leg of an Activity. Which of From/To/For holds the
+// team id depends on MessageTypeID; see ActivityTypes.
+type ActivityMessage struct {
+	MessageTypeID int `json:"messageTypeId"` // key into ActivityTypes
+	TargetID      int `json:"targetId"`      // player id
+	From          int `json:"from"`
+	To            int `json:"to"`
+	For           int `json:"for"`
+}
