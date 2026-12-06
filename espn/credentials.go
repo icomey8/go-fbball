@@ -7,10 +7,8 @@ import (
 	"github.com/zalando/go-keyring"
 )
 
-// KeychainService is the macOS Keychain service name the credentials live under.
 const KeychainService = "fbball_tui"
 
-// Credentials are the ESPN login cookies plus the league they unlock.
 type Credentials struct {
 	EspnS2   string
 	SWID     string

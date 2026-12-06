@@ -1,7 +1,5 @@
 package espn
 
-// Lookup tables ported from espn-api's espn_api/basketball/constant.py.
-
 // LineupSlots names a RosterEntry.LineupSlotID or a Player.EligibleSlots entry.
 var LineupSlots = map[int]string{
 	0: "PG", 1: "SG", 2: "SF", 3: "PF", 4: "C",
@@ -35,15 +33,20 @@ var StatNames = map[int]string{
 	40: "MIN", 41: "GS", 42: "GP", 43: "TW", 44: "FTR", 45: "45",
 }
 
+const (
+	SplitSeasonTotal      = "00"
+	SplitSeasonProjection = "10"
+)
+
 // StatSplits names the two-digit prefix of a StatSplit.ID
 // (StatSourceID then StatSplitTypeID).
 var StatSplits = map[string]string{
-	"00": "total",
-	"10": "projected",
-	"01": "last_7",
-	"02": "last_15",
-	"03": "last_30",
-	"05": "game", // not in espn-api; seen in kona_playercard responses
+	SplitSeasonTotal:      "total",
+	SplitSeasonProjection: "projected",
+	"01":                  "last_7",
+	"02":                  "last_15",
+	"03":                  "last_30",
+	"05":                  "game",
 }
 
 // InjuryStatuses gives a short label for a Player.InjuryStatus. Roster
@@ -69,5 +72,4 @@ var ActivityTypes = map[int]string{
 	244: "TRADED",
 }
 
-// activityMessageTypes are the message types RecentActivity asks ESPN for.
 var activityMessageTypes = []int{178, 180, 179, 239, 181, 244, 188}

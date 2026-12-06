@@ -6,10 +6,6 @@ import (
 	"strconv"
 )
 
-// These structs mirror ESPN's JSON and decode only the fields a viewer needs.
-// ESPN sends far more; encoding/json skips anything not listed here.
-// Map keys that ESPN sends as numeric strings ("42") decode as ints.
-
 type League struct {
 	ID              int      `json:"id"`
 	SeasonID        int      `json:"seasonId"`
@@ -29,7 +25,7 @@ type Settings struct {
 }
 
 type ScoringSettings struct {
-	ScoringType  string        `json:"scoringType"` // e.g. "H2H_POINTS"
+	ScoringType  string        `json:"scoringType"`
 	ScoringItems []ScoringItem `json:"scoringItems"`
 }
 
@@ -107,8 +103,8 @@ type Roster struct {
 
 type RosterEntry struct {
 	PlayerID        int        `json:"playerId"`
-	LineupSlotID    int        `json:"lineupSlotId"`    // key into LineupSlots
-	AcquisitionType string     `json:"acquisitionType"` // "DRAFT", "ADD", "TRADE", ...
+	LineupSlotID    int        `json:"lineupSlotId"` // key into LineupSlots
+	AcquisitionType string     `json:"acquisitionType"`
 	PlayerPoolEntry PoolPlayer `json:"playerPoolEntry"`
 }
 

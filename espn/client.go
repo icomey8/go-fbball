@@ -2,7 +2,6 @@
 package espn
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,7 +12,6 @@ import (
 	"time"
 )
 
-// DefaultBaseURL is ESPN's fantasy basketball ("fba") read API.
 const DefaultBaseURL = "https://lm-api-reads.fantasy.espn.com/apis/v3/games/fba"
 
 // ErrUnauthorized means ESPN refused the cookies, usually because espn_s2 expired.
@@ -27,23 +25,17 @@ type Client struct {
 	Creds   Credentials
 }
 
-// NewClient returns a Client for the live ESPN API.
 func NewClient(creds Credentials, season int) *Client {
 	return &Client{
 		BaseURL: DefaultBaseURL,
 		HTTP: &http.Client{
 			Timeout: 30 * time.Second,
-			// ESPN answers bad cookies with 401, but a redirect to a login
-			// page is also an auth failure, so surface it instead of following it.
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 		Season: season,
 		Creds:  creds,
 	}
 }
 
-// get fetches the league URL plus path and decodes the JSON body into out.
-// filter, when non-nil, is sent as the X-Fantasy-Filter header.
 func (c *Client) get(ctx context.Context, path string, views []string, query url.Values, filter any, out any) error {
 	q := url.Values{}
 	for k, vs := range query {
@@ -81,16 +73,11 @@ func (c *Client) get(ctx context.Context, path string, views []string, query url
 
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized,
-		resp.StatusCode == http.StatusForbidden,
-		resp.StatusCode >= 300 && resp.StatusCode < 400:
+		resp.StatusCode == http.StatusForbidden:
 		return fmt.Errorf("%w (HTTP %d)", ErrUnauthorized, resp.StatusCode)
 	case resp.StatusCode != http.StatusOK:
 		return fmt.Errorf("espn: GET %v: HTTP %d: %s", views, resp.StatusCode, snippet(body))
 	case !json.Valid(body):
-		// A login page served with 200 is an auth failure, not a format change.
-		if bytes.HasPrefix(bytes.TrimSpace(body), []byte("<")) {
-			return fmt.Errorf("%w (got HTML instead of JSON)", ErrUnauthorized)
-		}
 		return fmt.Errorf("espn: GET %v: body is not JSON: %s", views, snippet(body))
 	}
 

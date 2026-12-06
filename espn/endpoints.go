@@ -7,9 +7,6 @@ import (
 	"strconv"
 )
 
-// Each method below sends the same views and X-Fantasy-Filter that the
-// espn-api Python library's basketball League sends for the same data.
-
 // League returns settings, teams with records, members, and season status.
 func (c *Client) League(ctx context.Context) (League, error) {
 	var out League
@@ -17,7 +14,7 @@ func (c *Client) League(ctx context.Context) (League, error) {
 	return out, err
 }
 
-// Standings returns every team's record and seed. Sort by Team.Rank.
+// Standings returns every team's record and seed.
 func (c *Client) Standings(ctx context.Context) ([]Team, error) {
 	var out struct {
 		Teams []Team `json:"teams"`
@@ -96,9 +93,8 @@ func (c *Client) PlayerInfo(ctx context.Context, playerIDs []int, recentGames in
 		"players": map[string]any{
 			"filterIds": map[string]any{"value": playerIDs},
 			"filterStatsForTopScoringPeriodIds": map[string]any{
-				"value": recentGames,
-				// Season totals ("00") and season projections ("10").
-				"additionalValue": []string{fmt.Sprintf("00%d", c.Season), fmt.Sprintf("10%d", c.Season)},
+				"value":           recentGames,
+				"additionalValue": []string{fmt.Sprint(SplitSeasonTotal, c.Season), fmt.Sprint(SplitSeasonProjection, c.Season)},
 			},
 		},
 	}
@@ -109,7 +105,7 @@ func (c *Client) PlayerInfo(ctx context.Context, playerIDs []int, recentGames in
 	return out.Players, err
 }
 
-// RecentActivity returns the latest adds, drops, and trades, newest first.
+// RecentActivity returns the latest adds, drops, trades, and lineup moves, newest first.
 func (c *Client) RecentActivity(ctx context.Context, size int) ([]Activity, error) {
 	filter := map[string]any{
 		"topics": map[string]any{

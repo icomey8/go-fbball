@@ -18,7 +18,6 @@ import (
 	"fbball_tui/espn"
 )
 
-// freeAgentLimit must match the count TestFreeAgents expects.
 const freeAgentLimit = 25
 
 func main() {
@@ -37,13 +36,16 @@ func main() {
 	if err := os.MkdirAll(*dir, 0o755); err != nil {
 		log.Fatal(err)
 	}
-	// save writes the body of the request that just finished.
 	save := func(name string, err error) {
 		if err != nil {
 			log.Fatalf("%s: %v", name, err)
 		}
 		var pretty bytes.Buffer
-		if err := json.Indent(&pretty, rec.last, "", "  "); err != nil {
+		bodies := rec.take()
+		if len(bodies) != 1 {
+			log.Fatalf("%s: made %d requests, want 1", name, len(bodies))
+		}
+		if err := json.Indent(&pretty, bodies[0], "", "  "); err != nil {
 			log.Fatalf("%s: %v", name, err)
 		}
 		path := filepath.Join(*dir, name+".json")
@@ -85,10 +87,14 @@ func main() {
 	save("recent_activity", err)
 }
 
-// recorder is an http.RoundTripper that keeps the last response body so
-// fixtures hold exactly the bytes ESPN sent.
 type recorder struct {
-	last []byte
+	bodies [][]byte
+}
+
+func (r *recorder) take() [][]byte {
+	b := r.bodies
+	r.bodies = nil
+	return b
 }
 
 func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -101,7 +107,7 @@ func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	r.last = body
+	r.bodies = append(r.bodies, body)
 	resp.Body = io.NopCloser(bytes.NewReader(body))
 	return resp, nil
 }
