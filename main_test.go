@@ -27,7 +27,7 @@ func TestStandingsShowLoadingThenTeamsBySeed(t *testing.T) {
 		t.Fatalf("before data arrives, view = %q, want a loading line", got)
 	}
 
-	next, _ := m.Update(standingsMsg{teams: []espn.Team{
+	next, _ := m.Update(result[[]espn.Team]{done: true, val: []espn.Team{
 		team(1, 3, "Third Place", "{THEM}"),
 		team(4, 1, "First Place", "{ME}"),
 		team(2, 2, "Second Place", "{OTHER}"),
@@ -50,7 +50,7 @@ func TestStandingsShowLoadingThenTeamsBySeed(t *testing.T) {
 }
 
 func TestStandingsShowLoadError(t *testing.T) {
-	next, _ := newTestModel().Update(standingsMsg{err: espn.ErrUnauthorized})
+	next, _ := newTestModel().Update(result[[]espn.Team]{done: true, err: espn.ErrUnauthorized})
 	if got := view(next); !strings.Contains(got, espn.ErrUnauthorized.Error()) {
 		t.Fatalf("view = %q, want the load error", got)
 	}
