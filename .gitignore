@@ -4,3 +4,4 @@ testdata/fixtures/
 
 .claude/settings.local.json
 verify-evidence/
+.claude/skills/
