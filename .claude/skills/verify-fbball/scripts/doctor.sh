@@ -12,7 +12,7 @@ ok "repo: $(git rev-parse --short HEAD)$(git diff --quiet || echo ' (dirty)')"
 
 for acct in espn_s2 swid league_id; do
   security find-generic-password -s fbball_tui -a "$acct" >/dev/null 2>&1 \
-    && ok "keychain fbball_tui/$acct present" || bad "keychain fbball_tui/$acct missing (see README.md Setup)"
+    && ok "keychain fbball_tui/$acct present" || bad "keychain fbball_tui/$acct missing (security add-generic-password -U -s fbball_tui -a $acct -w)"
 done
 [ "$fail" = 0 ] || exit 1
 
@@ -32,7 +32,7 @@ case "$code" in
   200) jq -e . "$body" >/dev/null 2>&1 \
          && ok "ESPN auth: HTTP 200, season $season, matchup period $(jq .status.currentMatchupPeriod "$body"), day $(jq .scoringPeriodId "$body"), $(jq '.teams | length' "$body") teams" \
          || bad "ESPN returned 200 but the body is not JSON" ;;
-  401|403) bad "ESPN auth: HTTP $code, cookies expired or wrong league. Refresh espn_s2 per README.md Setup" ;;
+  401|403) bad "ESPN auth: HTTP $code, cookies expired or wrong league. Check league_id, then refresh espn_s2 with: security add-generic-password -U -s fbball_tui -a espn_s2 -w" ;;
   *) bad "ESPN: HTTP $code: $(head -c 200 "$body")" ;;
 esac
 rm -f "$body"

@@ -1,6 +1,6 @@
 # ESPN auth
 
-The app reads the user's `espn_s2` and `SWID` cookies and league id from the macOS Keychain. ESPN accepts them until `espn_s2` expires, then answers HTTP 401, which the client returns as `espn.ErrUnauthorized`.
+The app reads the user's `espn_s2` and `SWID` cookies and league id from the macOS Keychain. ESPN accepts them until `espn_s2` expires, then answers HTTP 401 (or 403), which the client returns as `espn.ErrUnauthorized`.
 
 ## Sub-features
 
@@ -10,7 +10,7 @@ The app reads the user's `espn_s2` and `SWID` cookies and league id from the mac
 
 ## How to get to it (user POV)
 
-- Store credentials with the `security add-generic-password` commands in README.md Setup.
+- Store credentials with `security add-generic-password -U -s fbball_tui -a <account> -w` for each of `espn_s2`, `swid`, and `league_id`. It prompts for the value.
 - Any client call or `fetchfixtures` run uses them.
 
 ## Driving it with the verify-fbball scripts

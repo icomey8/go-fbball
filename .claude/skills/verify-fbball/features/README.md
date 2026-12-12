@@ -17,6 +17,7 @@ This directory is the maintained source for verifying fbball_tui's user-facing b
 ## Proof and skip reporting
 
 - CLI proof includes the command, its output, its exit code, and the saved files.
+- TUI proof includes `steps.txt` and the `snap` screens from `tui.sh`.
 - Record the feature ID and evidence directory with every claim.
 - If the doctor fails on auth, report the feature as blocked on expired cookies. Do not report it as verified through fixtures.
 
@@ -26,8 +27,7 @@ Each feature file starts with an H1 and one paragraph on the user-visible behavi
 
 ## Features
 
+- [Standings](./standings.md) covers the TUI's first page: loading, the seeded table with the user's row marked, the error screen, and the quit keys.
 - [Fetch fixtures](./fetch-fixtures.md) covers saving every live ESPN response and validating it.
 - [ESPN auth](./espn-auth.md) covers Keychain credentials, a live auth check, and ESPN's expired-cookie response.
 - [Offline tests](./offline-tests.md) covers decoding the saved responses without network access.
-
-Not built yet: the Bubble Tea TUI. Add its features here when it lands.
