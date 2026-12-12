@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strconv"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"fbball_tui/espn"
 )
@@ -38,7 +41,28 @@ type result[T any] struct {
 
 type model struct {
 	client    *espn.Client
+	active    int                 // index into tabs of the tab on screen
 	standings result[[]espn.Team] // teams sorted by playoff seed
+}
+
+// tab is one page of the app. view draws the page body below the tab bar.
+type tab struct {
+	title string
+	view  func(m model) string
+}
+
+// tabs lists every page in tab bar order. Adding a page means adding a row.
+var tabs = []tab{
+	{"Standings", viewStandings},
+	placeholder("Matchups"),
+	placeholder("My Roster"),
+	placeholder("Free Agents"),
+	placeholder("Activity"),
+}
+
+// placeholder is a tab whose page is not built yet.
+func placeholder(title string) tab {
+	return tab{title, func(model) string { return title + ": coming soon.\n" }}
 }
 
 func (m model) Init() tea.Cmd {
@@ -54,16 +78,36 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.standings = msg
 		slices.SortFunc(m.standings.val, func(a, b espn.Team) int { return a.PlayoffSeed - b.PlayoffSeed })
 	case tea.KeyPressMsg:
-		switch msg.String() {
+		switch key := msg.String(); key {
 		case "q", "esc", "ctrl+c":
 			return m, tea.Quit
+		case "tab":
+			m.active = (m.active + 1) % len(tabs)
+		case "shift+tab":
+			m.active = (m.active - 1 + len(tabs)) % len(tabs)
+		default:
+			// "1" jumps to the first tab, "2" to the second, and so on.
+			if n, err := strconv.Atoi(key); err == nil && n >= 1 && n <= len(tabs) {
+				m.active = n - 1
+			}
 		}
 	}
 	return m, nil
 }
 
+var activeTabStyle = lipgloss.NewStyle().Reverse(true)
+
 func (m model) View() tea.View {
-	return tea.NewView(viewStandings(m) + "\nq quit\n")
+	titles := make([]string, len(tabs))
+	for i, t := range tabs {
+		titles[i] = " " + t.title + " "
+		if i == m.active {
+			titles[i] = activeTabStyle.Render(titles[i])
+		}
+	}
+	bar := strings.Join(titles, " ")
+	help := fmt.Sprintf("tab/shift+tab switch · 1-%d jump · q quit", len(tabs))
+	return tea.NewView(bar + "\n\n" + tabs[m.active].view(m) + "\n" + help + "\n")
 }
 
 // render shows a loading line until r is done, then the error if the fetch
