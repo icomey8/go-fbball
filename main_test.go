@@ -212,13 +212,13 @@ func entry(slot int, name string, proTeam int, injury string) espn.RosterEntry {
 	return e
 }
 
-// rosterTab returns the My Roster tab after a league where team 4 is mine
-// and the given rosters have arrived.
+const myTeam = 4
+
 func rosterTab(t *testing.T, rosters ...espn.TeamRoster) string {
 	t.Helper()
 	m, cmd := newTestModel().Update(result[espn.League]{done: true, val: espn.League{Teams: []espn.Team{
 		team(1, 1, "Their Team", "{THEM}"),
-		team(4, 2, "My Team", "{ME}"),
+		team(myTeam, 2, "My Team", "{ME}"),
 	}}})
 	if cmd == nil {
 		t.Fatal("league arrived but no roster fetch started")
@@ -228,7 +228,7 @@ func rosterTab(t *testing.T, rosters ...espn.TeamRoster) string {
 }
 
 func myRoster(entries ...espn.RosterEntry) espn.TeamRoster {
-	r := espn.TeamRoster{TeamID: 4}
+	r := espn.TeamRoster{TeamID: myTeam}
 	r.Roster.Entries = entries
 	return r
 }
@@ -284,7 +284,6 @@ func TestRosterShowsLeagueError(t *testing.T) {
 	}
 }
 
-// lineWith returns the first line of s that contains sub, or "".
 func lineWith(s, sub string) string {
 	for _, line := range strings.Split(s, "\n") {
 		if strings.Contains(line, sub) {

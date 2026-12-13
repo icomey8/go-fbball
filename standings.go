@@ -17,7 +17,6 @@ func viewStandings(m model) string {
 	})
 }
 
-// myTeamID returns the id of the team that swid owns, or 0 if none does.
 func myTeamID(league espn.League, swid string) int {
 	for _, t := range league.Teams {
 		if slices.Contains(t.Owners, swid) {
@@ -27,8 +26,6 @@ func myTeamID(league espn.League, swid string) int {
 	return 0
 }
 
-// renderStandings draws one row per team in the order given and marks the
-// row of team myID with ">".
 func renderStandings(teams []espn.Team, myID int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "  %-4s %-26s %-7s %5s %8s %8s  %s\n", "Seed", "Team", "W-L-T", "GB", "PF", "PA", "Streak")

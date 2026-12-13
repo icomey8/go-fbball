@@ -8,7 +8,6 @@ import (
 	"fbball_tui/espn"
 )
 
-// viewRoster is the body of the My Roster tab: today's lineup for my team.
 func viewRoster(m model) string {
 	return render(m.league, "league", func(league espn.League) string {
 		return render(m.rosters, "roster", func(rosters []espn.TeamRoster) string {
