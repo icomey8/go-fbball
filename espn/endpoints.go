@@ -9,7 +9,7 @@ import (
 	"strconv"
 )
 
-// League returns settings, teams with records, members, and season status.
+// League returns settings, teams with records and seeds, members, and season status.
 func (c *Client) League(ctx context.Context) (League, error) {
 	var out League
 	err := c.get(ctx, "", []string{"mSettings", "mTeam", "mStatus"}, nil, nil, &out)
@@ -104,7 +104,7 @@ func (c *Client) RecentActivity(ctx context.Context, size int) ([]Activity, erro
 			"offset":                      0,
 			"sortMessageDate":             map[string]any{"sortPriority": 1, "sortAsc": false},
 			"sortFor":                     map[string]any{"sortPriority": 2, "sortAsc": false},
-			"filterIncludeMessageTypeIds": map[string]any{"value": slices.Collect(maps.Keys(ActivityTypes))},
+			"filterIncludeMessageTypeIds": map[string]any{"value": slices.Sorted(maps.Keys(ActivityTypes))},
 		},
 	}
 	var out struct {
