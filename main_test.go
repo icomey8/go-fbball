@@ -112,9 +112,9 @@ func TestShiftTabFromStandingsWrapsToActivity(t *testing.T) {
 }
 
 func TestDigitJumpsToTab(t *testing.T) {
-	got := view(press(newTestModel(), digitKey('3')))
-	if !strings.Contains(got, "My Roster: coming soon.") {
-		t.Errorf("after 3, view = %q, want the My Roster placeholder", got)
+	got := view(press(newTestModel(), digitKey('4')))
+	if !strings.Contains(got, "Free Agents: coming soon.") {
+		t.Errorf("after 4, view = %q, want the Free Agents placeholder", got)
 	}
 }
 
@@ -204,4 +204,92 @@ func TestMatchupsShowLeagueLoadError(t *testing.T) {
 	if !strings.Contains(got, espn.ErrUnauthorized.Error()) || strings.Contains(got, "Loading") {
 		t.Fatalf("view = %q, want the league error and no loading line", got)
 	}
+}
+
+func entry(slot int, name string, proTeam int, injury string) espn.RosterEntry {
+	e := espn.RosterEntry{LineupSlotID: slot}
+	e.PlayerPoolEntry.Player = espn.Player{FullName: name, ProTeamID: proTeam, InjuryStatus: injury}
+	return e
+}
+
+// rosterTab returns the My Roster tab after a league where team 4 is mine
+// and the given rosters have arrived.
+func rosterTab(t *testing.T, rosters ...espn.TeamRoster) string {
+	t.Helper()
+	m, cmd := newTestModel().Update(result[espn.League]{done: true, val: espn.League{Teams: []espn.Team{
+		team(1, 1, "Their Team", "{THEM}"),
+		team(4, 2, "My Team", "{ME}"),
+	}}})
+	if cmd == nil {
+		t.Fatal("league arrived but no roster fetch started")
+	}
+	m, _ = m.Update(result[[]espn.TeamRoster]{done: true, val: rosters})
+	return view(press(m, digitKey('3')))
+}
+
+func myRoster(entries ...espn.RosterEntry) espn.TeamRoster {
+	r := espn.TeamRoster{TeamID: 4}
+	r.Roster.Entries = entries
+	return r
+}
+
+func TestRosterListsStartersThenBenchThenIR(t *testing.T) {
+	got := rosterTab(t, myRoster(
+		entry(13, "Hurt Guy", 2, "OUT"),
+		entry(12, "Bench Guy", 13, "ACTIVE"),
+		entry(4, "Center Guy", 9, "ACTIVE"),
+		entry(0, "Point Guy", 18, "ACTIVE"),
+	))
+	order := []string{"Point Guy", "Center Guy", "Bench Guy", "Hurt Guy"}
+	for i := 1; i < len(order); i++ {
+		prev, cur := strings.Index(got, order[i-1]), strings.Index(got, order[i])
+		if prev < 0 || cur < 0 || prev > cur {
+			t.Fatalf("want %v in that order:\n%s", order, got)
+		}
+	}
+	for name, want := range map[string]string{"Point Guy": "PG", "Center Guy": "C", "Bench Guy": "BE", "Hurt Guy": "IR"} {
+		if row := lineWith(got, name); !strings.HasPrefix(row, want+" ") {
+			t.Errorf("row %q should start with slot %q", row, want)
+		}
+	}
+	if row := lineWith(got, "Bench Guy"); !strings.Contains(row, "LAL") {
+		t.Errorf("row %q is missing the pro team LAL", row)
+	}
+}
+
+func TestRosterShowsInjuryLabel(t *testing.T) {
+	got := rosterTab(t, myRoster(entry(0, "Healthy Guy", 1, "ACTIVE"), entry(1, "Sore Guy", 1, "DAY_TO_DAY")))
+	if row := lineWith(got, "Sore Guy"); !strings.HasSuffix(strings.TrimSpace(row), "DTD") {
+		t.Errorf("injured row %q should end with DTD", row)
+	}
+	if row := lineWith(got, "Healthy Guy"); !strings.HasSuffix(strings.TrimSpace(row), "ATL") {
+		t.Errorf("healthy row %q should have no injury label", row)
+	}
+}
+
+func TestRosterShowsOnlyMyTeam(t *testing.T) {
+	theirs := espn.TeamRoster{TeamID: 1}
+	theirs.Roster.Entries = []espn.RosterEntry{entry(0, "Their Guy", 1, "ACTIVE")}
+	got := rosterTab(t, theirs, myRoster(entry(0, "My Guy", 1, "ACTIVE")))
+	if !strings.Contains(got, "My Guy") || strings.Contains(got, "Their Guy") {
+		t.Errorf("want only my team's players:\n%s", got)
+	}
+}
+
+func TestRosterShowsLeagueError(t *testing.T) {
+	m, _ := newTestModel().Update(result[espn.League]{done: true, err: espn.ErrUnauthorized})
+	got := view(press(m, digitKey('3')))
+	if !strings.Contains(got, espn.ErrUnauthorized.Error()) || strings.Contains(got, "Loading") {
+		t.Errorf("view = %q, want the league error and no loading line", got)
+	}
+}
+
+// lineWith returns the first line of s that contains sub, or "".
+func lineWith(s, sub string) string {
+	for _, line := range strings.Split(s, "\n") {
+		if strings.Contains(line, sub) {
+			return line
+		}
+	}
+	return ""
 }
