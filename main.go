@@ -58,7 +58,7 @@ var tabs = []tab{
 	{"Standings", viewStandings},
 	{"Matchups", viewMatchups},
 	{"My Roster", viewRoster},
-	placeholder("Free Agents"),
+	{"Free Agents", viewFreeAgents},
 	placeholder("Activity"),
 }
 

@@ -112,9 +112,10 @@ func TestShiftTabFromStandingsWrapsToActivity(t *testing.T) {
 }
 
 func TestDigitJumpsToTab(t *testing.T) {
-	got := view(press(newTestModel(), digitKey('4')))
-	if !strings.Contains(got, "Free Agents: coming soon.") {
-		t.Errorf("after 4, view = %q, want the Free Agents placeholder", got)
+	m, _ := newTestModel().Update(result[espn.League]{done: true, val: espn.League{}})
+	got := view(press(m, digitKey('4')))
+	if !strings.Contains(got, "Loading free agents...") {
+		t.Errorf("after 4, view = %q, want the Free Agents tab loading", got)
 	}
 }
 
@@ -291,4 +292,49 @@ func lineWith(s, sub string) string {
 		}
 	}
 	return ""
+}
+
+func freeAgent(name string, pos, proTeam int, owned float64, splits ...espn.StatSplit) espn.PoolPlayer {
+	return espn.PoolPlayer{Player: espn.Player{
+		FullName: name, DefaultPositionID: pos, ProTeamID: proTeam,
+		Ownership: espn.Ownership{PercentOwned: owned}, Stats: splits,
+	}}
+}
+
+func split(id string, avg float64) espn.StatSplit { return espn.StatSplit{ID: id, AppliedAverage: avg} }
+
+func freeAgentsTab(t *testing.T, players ...espn.PoolPlayer) string {
+	t.Helper()
+	m, cmd := newTestModel().Update(result[espn.League]{done: true, val: espn.League{SeasonID: 2027}})
+	if cmd == nil {
+		t.Fatal("league arrived but no free agents fetch started")
+	}
+	m, _ = m.Update(result[[]espn.PoolPlayer]{done: true, val: players})
+	return view(press(m, digitKey('4')))
+}
+
+func TestFreeAgentsListInGivenOrderWithSeasonAverage(t *testing.T) {
+	got := freeAgentsTab(t,
+		freeAgent("Most Owned", 1, 13, 71.56, split("002026", 32.5), split("002027", 29.7), split("102027", 36.0)),
+		freeAgent("Less Owned", 5, 2, 8.4, split("002027", 12.3)),
+	)
+	most, less := strings.Index(got, "Most Owned"), strings.Index(got, "Less Owned")
+	if most < 0 || less < 0 || most > less {
+		t.Fatalf("want Most Owned above Less Owned:\n%s", got)
+	}
+	row := strings.Fields(lineWith(got, "Most Owned"))
+	if want := []string{"Most", "Owned", "PG", "LAL", "71.6%", "29.7"}; strings.Join(row, " ") != strings.Join(want, " ") {
+		t.Errorf("row = %v, want %v (this season's average, not last season's or the projection)", row, want)
+	}
+	if row := strings.Fields(lineWith(got, "Less Owned")); strings.Join(row, " ") != "Less Owned C BOS 8.4% 12.3" {
+		t.Errorf("row = %v, want position C, team BOS, owned and average", row)
+	}
+}
+
+func TestFreeAgentWithoutSeasonSplitShowsDash(t *testing.T) {
+	got := freeAgentsTab(t, freeAgent("Rookie Guy", 3, 9, 1.0, split("002026", 20), split("102027", 15)))
+	row := strings.Fields(lineWith(got, "Rookie Guy"))
+	if len(row) == 0 || row[len(row)-1] != "-" {
+		t.Errorf("row = %v, want the average column to be -", row)
+	}
 }
