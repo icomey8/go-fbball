@@ -125,3 +125,10 @@ func TestStandingsArrivingOnAnotherTabShowAfterSwitchingBack(t *testing.T) {
 		t.Errorf("back on Standings, view = %q, want the team that arrived meanwhile", got)
 	}
 }
+
+func TestLeagueStartsScoreboardFetch(t *testing.T) {
+	_, cmd := newTestModel().Update(result[espn.League]{done: true, val: espn.League{}})
+	if cmd == nil {
+		t.Fatal("league arrived but Update returned no command, want the scoreboard fetch")
+	}
+}
