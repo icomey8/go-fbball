@@ -43,6 +43,7 @@ type model struct {
 	activeTab int
 	league    result[espn.League]
 	matchups  result[[]espn.Matchup]
+	rosters   result[[]espn.TeamRoster]
 }
 
 // tab is one page of the app. view draws the page body below the tab bar.
@@ -55,7 +56,7 @@ type tab struct {
 var tabs = []tab{
 	{"Standings", viewStandings},
 	{"Matchups", viewMatchups},
-	placeholder("My Roster"),
+	{"My Roster", viewRoster},
 	placeholder("Free Agents"),
 	placeholder("Activity"),
 }
@@ -77,14 +78,22 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case result[espn.League]:
 		m.league = msg
 		if msg.err == nil {
-			period := msg.val.Status.CurrentMatchupPeriod
-			return m, func() tea.Msg {
-				matchups, err := m.client.Scoreboard(context.Background(), period)
-				return result[[]espn.Matchup]{val: matchups, err: err, done: true}
-			}
+			league := msg.val
+			return m, tea.Batch(
+				func() tea.Msg {
+					matchups, err := m.client.Scoreboard(context.Background(), league.Status.CurrentMatchupPeriod)
+					return result[[]espn.Matchup]{val: matchups, err: err, done: true}
+				},
+				func() tea.Msg {
+					rosters, err := m.client.Rosters(context.Background(), league.ScoringPeriodID)
+					return result[[]espn.TeamRoster]{val: rosters, err: err, done: true}
+				},
+			)
 		}
 	case result[[]espn.Matchup]:
 		m.matchups = msg
+	case result[[]espn.TeamRoster]:
+		m.rosters = msg
 	case tea.KeyPressMsg:
 		switch key := msg.String(); key {
 		case "q", "esc", "ctrl+c":

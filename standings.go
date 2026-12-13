@@ -13,18 +13,25 @@ func viewStandings(m model) string {
 	return render(m.league, "standings", func(league espn.League) string {
 		teams := slices.Clone(league.Teams)
 		slices.SortFunc(teams, func(a, b espn.Team) int { return a.PlayoffSeed - b.PlayoffSeed })
-		return renderStandings(teams, m.client.Creds.SWID)
+		return renderStandings(teams, myTeamID(league, m.client.Creds.SWID))
 	})
 }
 
-// renderStandings draws one row per team in the order given and marks the
-// row of the team that mySWID owns with ">".
-func renderStandings(teams []espn.Team, mySWID string) string {
+func myTeamID(league espn.League, swid string) int {
+	for _, t := range league.Teams {
+		if slices.Contains(t.Owners, swid) {
+			return t.ID
+		}
+	}
+	return 0
+}
+
+func renderStandings(teams []espn.Team, myID int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "  %-4s %-26s %-7s %5s %8s %8s  %s\n", "Seed", "Team", "W-L-T", "GB", "PF", "PA", "Streak")
 	for _, t := range teams {
 		marker := " "
-		if slices.Contains(t.Owners, mySWID) {
+		if t.ID == myID {
 			marker = ">"
 		}
 		r := t.Record.Overall
