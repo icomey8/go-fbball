@@ -39,11 +39,12 @@ type result[T any] struct {
 }
 
 type model struct {
-	client    *espn.Client
-	activeTab int
-	league    result[espn.League]
-	matchups  result[[]espn.Matchup]
-	rosters   result[[]espn.TeamRoster]
+	client     *espn.Client
+	activeTab  int
+	league     result[espn.League]
+	matchups   result[[]espn.Matchup]
+	rosters    result[[]espn.TeamRoster]
+	freeAgents result[[]espn.PoolPlayer]
 }
 
 // tab is one page of the app. view draws the page body below the tab bar.
@@ -88,12 +89,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					rosters, err := m.client.Rosters(context.Background(), league.ScoringPeriodID)
 					return result[[]espn.TeamRoster]{val: rosters, err: err, done: true}
 				},
+				func() tea.Msg {
+					players, err := m.client.FreeAgents(context.Background(), league.ScoringPeriodID, 25)
+					return result[[]espn.PoolPlayer]{val: players, err: err, done: true}
+				},
 			)
 		}
 	case result[[]espn.Matchup]:
 		m.matchups = msg
 	case result[[]espn.TeamRoster]:
 		m.rosters = msg
+	case result[[]espn.PoolPlayer]:
+		m.freeAgents = msg
 	case tea.KeyPressMsg:
 		switch key := msg.String(); key {
 		case "q", "esc", "ctrl+c":
