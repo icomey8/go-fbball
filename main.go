@@ -39,9 +39,9 @@ type result[T any] struct {
 }
 
 type model struct {
-	client *espn.Client
-	active int // index into tabs of the tab on screen
-	league result[espn.League]
+	client    *espn.Client
+	activeTab int
+	league    result[espn.League]
 }
 
 // tab is one page of the app. view draws the page body below the tab bar.
@@ -80,13 +80,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "q", "esc", "ctrl+c":
 			return m, tea.Quit
 		case "tab":
-			m.active = (m.active + 1) % len(tabs)
+			m.activeTab = (m.activeTab + 1) % len(tabs)
 		case "shift+tab":
-			m.active = (m.active - 1 + len(tabs)) % len(tabs)
+			m.activeTab = (m.activeTab - 1 + len(tabs)) % len(tabs)
 		default:
 			// "1" jumps to the first tab, "2" to the second, and so on.
 			if n, err := strconv.Atoi(key); err == nil && n >= 1 && n <= len(tabs) {
-				m.active = n - 1
+				m.activeTab = n - 1
 			}
 		}
 	}
@@ -99,13 +99,13 @@ func (m model) View() tea.View {
 	titles := make([]string, len(tabs))
 	for i, t := range tabs {
 		titles[i] = " " + t.title + " "
-		if i == m.active {
+		if i == m.activeTab {
 			titles[i] = activeTabStyle.Render(titles[i])
 		}
 	}
 	bar := strings.Join(titles, " ")
 	help := fmt.Sprintf("tab/shift+tab switch · 1-%d jump · q quit", len(tabs))
-	return tea.NewView(bar + "\n\n" + tabs[m.active].view(m) + "\n" + help + "\n")
+	return tea.NewView(bar + "\n\n" + tabs[m.activeTab].view(m) + "\n" + help + "\n")
 }
 
 // render shows a loading line until r is done, then the error if the fetch
