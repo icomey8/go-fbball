@@ -42,6 +42,7 @@ type model struct {
 	client    *espn.Client
 	activeTab int
 	league    result[espn.League]
+	matchups  result[[]espn.Matchup]
 }
 
 // tab is one page of the app. view draws the page body below the tab bar.
@@ -53,7 +54,7 @@ type tab struct {
 // tabs lists every page in tab bar order. Adding a page means adding a row.
 var tabs = []tab{
 	{"Standings", viewStandings},
-	placeholder("Matchups"),
+	{"Matchups", viewMatchups},
 	placeholder("My Roster"),
 	placeholder("Free Agents"),
 	placeholder("Activity"),
@@ -75,6 +76,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case result[espn.League]:
 		m.league = msg
+		if msg.err == nil {
+			period := msg.val.Status.CurrentMatchupPeriod
+			return m, func() tea.Msg {
+				matchups, err := m.client.Scoreboard(context.Background(), period)
+				return result[[]espn.Matchup]{val: matchups, err: err, done: true}
+			}
+		}
+	case result[[]espn.Matchup]:
+		m.matchups = msg
 	case tea.KeyPressMsg:
 		switch key := msg.String(); key {
 		case "q", "esc", "ctrl+c":

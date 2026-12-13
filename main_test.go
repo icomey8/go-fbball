@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -95,8 +96,8 @@ func TestTabBarShowsEveryTitle(t *testing.T) {
 func TestTabMovesToMatchups(t *testing.T) {
 	m, _ := newTestModel().Update(result[espn.League]{done: true, val: espn.League{Teams: []espn.Team{team(1, 1, "First Place", "{ME}")}}})
 	got := view(press(m, tabKey))
-	if !strings.Contains(got, "Matchups: coming soon.") {
-		t.Errorf("after tab, view = %q, want the Matchups placeholder", got)
+	if !strings.Contains(got, "Loading matchups...") {
+		t.Errorf("after tab, view = %q, want the Matchups tab loading", got)
 	}
 	if strings.Contains(got, "First Place") {
 		t.Errorf("after tab, standings are still showing:\n%s", got)
@@ -123,5 +124,84 @@ func TestStandingsArrivingOnAnotherTabShowAfterSwitchingBack(t *testing.T) {
 	got := view(press(m, shiftTabKey))
 	if !strings.Contains(got, "First Place") {
 		t.Errorf("back on Standings, view = %q, want the team that arrived meanwhile", got)
+	}
+}
+
+func TestLeagueStartsScoreboardFetch(t *testing.T) {
+	_, cmd := newTestModel().Update(result[espn.League]{done: true, val: espn.League{}})
+	if cmd == nil {
+		t.Fatal("league arrived but Update returned no command, want the scoreboard fetch")
+	}
+}
+
+func side(teamID int, live float64) espn.MatchupSide {
+	return espn.MatchupSide{TeamID: teamID, TotalPointsLive: live}
+}
+
+func TestMatchupsShowEveryMatchupAndMarkMine(t *testing.T) {
+	names := []string{"Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India", "Juliet"}
+	league := espn.League{}
+	for i, n := range names {
+		owner := "{OTHER}"
+		if n == "Foxtrot" {
+			owner = "{ME}"
+		}
+		league.Teams = append(league.Teams, team(i+1, i+1, n, owner))
+	}
+	var matchups []espn.Matchup
+	for i := 0; i < 5; i++ {
+		away := side(2*i+2, float64(i)+0.25)
+		matchups = append(matchups, espn.Matchup{Home: side(2*i+1, 100+float64(i)+0.5), Away: &away})
+	}
+
+	m, _ := newTestModel().Update(result[espn.League]{done: true, val: league})
+	m, _ = m.Update(result[[]espn.Matchup]{done: true, val: matchups})
+	got := view(press(m, digitKey('2')))
+
+	var rows []string
+	for _, line := range strings.Split(got, "\n") {
+		if strings.Contains(line, " - ") {
+			rows = append(rows, line)
+		}
+	}
+	if len(rows) != 5 {
+		t.Fatalf("want 5 matchup rows, got %d:\n%s", len(rows), got)
+	}
+	for i, row := range rows {
+		home, away := names[2*i], names[2*i+1]
+		if !strings.Contains(row, home) || !strings.Contains(row, away) {
+			t.Errorf("row %d = %q, want %s and %s", i, row, home, away)
+		}
+		if score := fmt.Sprintf("%.1f - %.1f", 100+float64(i)+0.5, float64(i)+0.25); !strings.Contains(strings.Join(strings.Fields(row), " "), score) {
+			t.Errorf("row %d = %q, want score %q", i, row, score)
+		}
+		if mine := strings.HasPrefix(row, ">"); mine != strings.Contains(row, "Foxtrot") {
+			t.Errorf("row %d = %q, only the row with my team, Foxtrot, should start with '>'", i, row)
+		}
+	}
+}
+
+func TestMatchupsShowByeAlone(t *testing.T) {
+	league := espn.League{Teams: []espn.Team{team(1, 1, "Rested Team", "{OTHER}")}}
+	m, _ := newTestModel().Update(result[espn.League]{done: true, val: league})
+	m, _ = m.Update(result[[]espn.Matchup]{done: true, val: []espn.Matchup{{Home: side(1, 42)}}})
+	got := view(press(m, digitKey('2')))
+
+	if !strings.Contains(got, "Rested Team") || !strings.Contains(got, "42.0") {
+		t.Fatalf("view = %q, want the bye team and its score", got)
+	}
+	if strings.Contains(got, " - ") {
+		t.Errorf("bye row has an opponent separator:\n%s", got)
+	}
+}
+
+func TestMatchupsShowLeagueLoadError(t *testing.T) {
+	m, cmd := newTestModel().Update(result[espn.League]{done: true, err: espn.ErrUnauthorized})
+	if cmd != nil {
+		t.Error("league failed but Update returned a command, want no scoreboard fetch")
+	}
+	got := view(press(m, digitKey('2')))
+	if !strings.Contains(got, espn.ErrUnauthorized.Error()) || strings.Contains(got, "Loading") {
+		t.Fatalf("view = %q, want the league error and no loading line", got)
 	}
 }
