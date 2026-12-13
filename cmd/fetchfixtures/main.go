@@ -61,9 +61,6 @@ func main() {
 	matchupPeriod := league.Status.CurrentMatchupPeriod
 	scoringPeriod := league.ScoringPeriodID
 
-	_, err = client.Standings(ctx)
-	save("standings", err)
-
 	rosters, err := client.Rosters(ctx, scoringPeriod)
 	save("rosters", err)
 

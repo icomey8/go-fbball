@@ -1,8 +1,10 @@
 package espn
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
+	"sync"
 
 	"github.com/zalando/go-keyring"
 )
@@ -15,28 +17,28 @@ type Credentials struct {
 	LeagueID int
 }
 
-// LoadCredentials reads the espn_s2, swid and league_id entries from the Keychain.
+// LoadCredentials reads the espn_s2, swid and league_id entries from the
+// Keychain. Each read runs /usr/bin/security, so the three run in parallel.
 func LoadCredentials() (Credentials, error) {
-	read := func(account string) (string, error) {
-		v, err := keyring.Get(KeychainService, account)
-		if err != nil {
-			return "", fmt.Errorf("keychain %s/%s: %w", KeychainService, account, err)
-		}
-		return v, nil
+	accounts := []string{"espn_s2", "swid", "league_id"}
+	values := make([]string, len(accounts))
+	errs := make([]error, len(accounts))
+	var wg sync.WaitGroup
+	for i, account := range accounts {
+		wg.Go(func() {
+			v, err := keyring.Get(KeychainService, account)
+			if err != nil {
+				err = fmt.Errorf("keychain %s/%s: %w", KeychainService, account, err)
+			}
+			values[i], errs[i] = v, err
+		})
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return Credentials{}, err
 	}
 
-	s2, err := read("espn_s2")
-	if err != nil {
-		return Credentials{}, err
-	}
-	swid, err := read("swid")
-	if err != nil {
-		return Credentials{}, err
-	}
-	rawID, err := read("league_id")
-	if err != nil {
-		return Credentials{}, err
-	}
+	s2, swid, rawID := values[0], values[1], values[2]
 	leagueID, err := strconv.Atoi(rawID)
 	if err != nil {
 		return Credentials{}, fmt.Errorf("keychain league_id %q is not a number: %w", rawID, err)

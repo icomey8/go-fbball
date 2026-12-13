@@ -10,7 +10,9 @@ import (
 
 // viewStandings is the body of the Standings tab.
 func viewStandings(m model) string {
-	return render(m.standings, "standings", func(teams []espn.Team) string {
+	return render(m.league, "standings", func(league espn.League) string {
+		teams := slices.Clone(league.Teams)
+		slices.SortFunc(teams, func(a, b espn.Team) int { return a.PlayoffSeed - b.PlayoffSeed })
 		return renderStandings(teams, m.client.Creds.SWID)
 	})
 }

@@ -27,11 +27,11 @@ func TestStandingsShowLoadingThenTeamsBySeed(t *testing.T) {
 		t.Fatalf("before data arrives, view = %q, want a loading line", got)
 	}
 
-	next, _ := m.Update(result[[]espn.Team]{done: true, val: []espn.Team{
+	next, _ := m.Update(result[espn.League]{done: true, val: espn.League{Teams: []espn.Team{
 		team(1, 3, "Third Place", "{THEM}"),
 		team(4, 1, "First Place", "{ME}"),
 		team(2, 2, "Second Place", "{OTHER}"),
-	}})
+	}}})
 	got := view(next)
 
 	first, second, third := strings.Index(got, "First Place"), strings.Index(got, "Second Place"), strings.Index(got, "Third Place")
@@ -50,7 +50,7 @@ func TestStandingsShowLoadingThenTeamsBySeed(t *testing.T) {
 }
 
 func TestStandingsShowLoadError(t *testing.T) {
-	next, _ := newTestModel().Update(result[[]espn.Team]{done: true, err: espn.ErrUnauthorized})
+	next, _ := newTestModel().Update(result[espn.League]{done: true, err: espn.ErrUnauthorized})
 	if got := view(next); !strings.Contains(got, espn.ErrUnauthorized.Error()) {
 		t.Fatalf("view = %q, want the load error", got)
 	}
@@ -93,7 +93,7 @@ func TestTabBarShowsEveryTitle(t *testing.T) {
 }
 
 func TestTabMovesToMatchups(t *testing.T) {
-	m, _ := newTestModel().Update(result[[]espn.Team]{done: true, val: []espn.Team{team(1, 1, "First Place", "{ME}")}})
+	m, _ := newTestModel().Update(result[espn.League]{done: true, val: espn.League{Teams: []espn.Team{team(1, 1, "First Place", "{ME}")}}})
 	got := view(press(m, tabKey))
 	if !strings.Contains(got, "Matchups: coming soon.") {
 		t.Errorf("after tab, view = %q, want the Matchups placeholder", got)
@@ -119,7 +119,7 @@ func TestDigitJumpsToTab(t *testing.T) {
 
 func TestStandingsArrivingOnAnotherTabShowAfterSwitchingBack(t *testing.T) {
 	m := press(newTestModel(), tabKey)
-	m, _ = m.Update(result[[]espn.Team]{done: true, val: []espn.Team{team(1, 1, "First Place", "{ME}")}})
+	m, _ = m.Update(result[espn.League]{done: true, val: espn.League{Teams: []espn.Team{team(1, 1, "First Place", "{ME}")}}})
 	got := view(press(m, shiftTabKey))
 	if !strings.Contains(got, "First Place") {
 		t.Errorf("back on Standings, view = %q, want the team that arrived meanwhile", got)

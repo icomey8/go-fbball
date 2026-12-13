@@ -71,5 +71,3 @@ var ActivityTypes = map[int]string{
 	239: "DROPPED",
 	244: "TRADED",
 }
-
-var activityMessageTypes = []int{178, 180, 179, 239, 181, 244, 188}

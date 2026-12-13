@@ -59,9 +59,16 @@ func TestLeague(t *testing.T) {
 			league.Status.CurrentMatchupPeriod, league.ScoringPeriodID)
 	}
 	var mine Team
+	seeds := map[int]bool{}
 	for _, team := range league.Teams {
 		if team.ID == myTeamID {
 			mine = team
+		}
+		seeds[team.PlayoffSeed] = true
+	}
+	for seed := 1; seed <= 10; seed++ {
+		if !seeds[seed] {
+			t.Errorf("no team has seed %d", seed)
 		}
 	}
 	if mine.Name == "" {
@@ -72,24 +79,8 @@ func TestLeague(t *testing.T) {
 	}
 }
 
-func TestStandings(t *testing.T) {
-	teams, err := fixtureClient(t, "standings").Standings(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	seeds := map[int]bool{}
-	for _, team := range teams {
-		seeds[team.PlayoffSeed] = true
-	}
-	for seed := 1; seed <= 10; seed++ {
-		if !seeds[seed] {
-			t.Errorf("no team has seed %d", seed)
-		}
-	}
-}
-
 func TestRosters(t *testing.T) {
-	teams, err := fixtureClient(t, "rosters").Rosters(context.Background(), 0)
+	teams, err := fixtureClient(t, "rosters").Rosters(context.Background(), 48)
 	if err != nil {
 		t.Fatal(err)
 	}
