@@ -27,7 +27,7 @@ func TestStandingsShowLoadingThenTeamsBySeed(t *testing.T) {
 		t.Fatalf("before data arrives, view = %q, want a loading line", got)
 	}
 
-	next, _ := m.Update(standingsMsg{teams: []espn.Team{
+	next, _ := m.Update(result[[]espn.Team]{done: true, val: []espn.Team{
 		team(1, 3, "Third Place", "{THEM}"),
 		team(4, 1, "First Place", "{ME}"),
 		team(2, 2, "Second Place", "{OTHER}"),
@@ -50,7 +50,7 @@ func TestStandingsShowLoadingThenTeamsBySeed(t *testing.T) {
 }
 
 func TestStandingsShowLoadError(t *testing.T) {
-	next, _ := newTestModel().Update(standingsMsg{err: espn.ErrUnauthorized})
+	next, _ := newTestModel().Update(result[[]espn.Team]{done: true, err: espn.ErrUnauthorized})
 	if got := view(next); !strings.Contains(got, espn.ErrUnauthorized.Error()) {
 		t.Fatalf("view = %q, want the load error", got)
 	}
@@ -65,5 +65,63 @@ func TestQuitKeys(t *testing.T) {
 		if _, ok := cmd().(tea.QuitMsg); !ok {
 			t.Errorf("%q did not quit", key.String())
 		}
+	}
+}
+
+var (
+	tabKey      = tea.KeyPressMsg{Code: tea.KeyTab}
+	shiftTabKey = tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
+)
+
+func digitKey(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Text: string(r)} }
+
+// press sends each key to m in order and returns the resulting model.
+func press(m tea.Model, keys ...tea.KeyPressMsg) tea.Model {
+	for _, k := range keys {
+		m, _ = m.Update(k)
+	}
+	return m
+}
+
+func TestTabBarShowsEveryTitle(t *testing.T) {
+	got := view(newTestModel())
+	for _, title := range []string{"Standings", "Matchups", "My Roster", "Free Agents", "Activity"} {
+		if !strings.Contains(got, title) {
+			t.Errorf("tab bar is missing %q:\n%s", title, got)
+		}
+	}
+}
+
+func TestTabMovesToMatchups(t *testing.T) {
+	m, _ := newTestModel().Update(result[[]espn.Team]{done: true, val: []espn.Team{team(1, 1, "First Place", "{ME}")}})
+	got := view(press(m, tabKey))
+	if !strings.Contains(got, "Matchups: coming soon.") {
+		t.Errorf("after tab, view = %q, want the Matchups placeholder", got)
+	}
+	if strings.Contains(got, "First Place") {
+		t.Errorf("after tab, standings are still showing:\n%s", got)
+	}
+}
+
+func TestShiftTabFromStandingsWrapsToActivity(t *testing.T) {
+	got := view(press(newTestModel(), shiftTabKey))
+	if !strings.Contains(got, "Activity: coming soon.") {
+		t.Errorf("after shift+tab, view = %q, want the Activity placeholder", got)
+	}
+}
+
+func TestDigitJumpsToTab(t *testing.T) {
+	got := view(press(newTestModel(), digitKey('3')))
+	if !strings.Contains(got, "My Roster: coming soon.") {
+		t.Errorf("after 3, view = %q, want the My Roster placeholder", got)
+	}
+}
+
+func TestStandingsArrivingOnAnotherTabShowAfterSwitchingBack(t *testing.T) {
+	m := press(newTestModel(), tabKey)
+	m, _ = m.Update(result[[]espn.Team]{done: true, val: []espn.Team{team(1, 1, "First Place", "{ME}")}})
+	got := view(press(m, shiftTabKey))
+	if !strings.Contains(got, "First Place") {
+		t.Errorf("back on Standings, view = %q, want the team that arrived meanwhile", got)
 	}
 }

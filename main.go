@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"fbball_tui/espn"
 )
@@ -28,73 +30,95 @@ func main() {
 	}
 }
 
-// model is the standings page. Before the first standingsMsg arrives both
-// teams and err are nil, and the page shows a loading line.
-type model struct {
-	client *espn.Client
-	teams  []espn.Team // sorted by playoff seed
-	err    error
+// result is one dataset fetched from ESPN. The zero value means the fetch
+// is still running. Once it finishes, done is true and either val or err
+// is set. A fetch also sends its result back to Update as a message.
+type result[T any] struct {
+	val  T
+	err  error
+	done bool
 }
 
-type standingsMsg struct {
-	teams []espn.Team
-	err   error
+type model struct {
+	client    *espn.Client
+	active    int                 // index into tabs of the tab on screen
+	standings result[[]espn.Team] // teams sorted by playoff seed
+}
+
+// tab is one page of the app. view draws the page body below the tab bar.
+type tab struct {
+	title string
+	view  func(m model) string
+}
+
+// tabs lists every page in tab bar order. Adding a page means adding a row.
+var tabs = []tab{
+	{"Standings", viewStandings},
+	placeholder("Matchups"),
+	placeholder("My Roster"),
+	placeholder("Free Agents"),
+	placeholder("Activity"),
+}
+
+// placeholder is a tab whose page is not built yet.
+func placeholder(title string) tab {
+	return tab{title, func(model) string { return title + ": coming soon.\n" }}
 }
 
 func (m model) Init() tea.Cmd {
 	return func() tea.Msg {
 		teams, err := m.client.Standings(context.Background())
-		return standingsMsg{teams, err}
+		return result[[]espn.Team]{val: teams, err: err, done: true}
 	}
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
-	case standingsMsg:
-		m.teams, m.err = msg.teams, msg.err
-		slices.SortFunc(m.teams, func(a, b espn.Team) int { return a.PlayoffSeed - b.PlayoffSeed })
+	case result[[]espn.Team]:
+		m.standings = msg
+		slices.SortFunc(m.standings.val, func(a, b espn.Team) int { return a.PlayoffSeed - b.PlayoffSeed })
 	case tea.KeyPressMsg:
-		switch msg.String() {
+		switch key := msg.String(); key {
 		case "q", "esc", "ctrl+c":
 			return m, tea.Quit
+		case "tab":
+			m.active = (m.active + 1) % len(tabs)
+		case "shift+tab":
+			m.active = (m.active - 1 + len(tabs)) % len(tabs)
+		default:
+			// "1" jumps to the first tab, "2" to the second, and so on.
+			if n, err := strconv.Atoi(key); err == nil && n >= 1 && n <= len(tabs) {
+				m.active = n - 1
+			}
 		}
 	}
 	return m, nil
 }
 
+var activeTabStyle = lipgloss.NewStyle().Reverse(true)
+
 func (m model) View() tea.View {
-	switch {
-	case m.err != nil:
-		return tea.NewView(fmt.Sprintf("Could not load standings:\n%v\n\nq quit\n", m.err))
-	case m.teams == nil:
-		return tea.NewView("Loading standings...\n")
-	}
-	return tea.NewView(renderStandings(m.teams, m.client.Creds.SWID) + "\nq quit\n")
-}
-
-// renderStandings draws one row per team in the order given and marks the
-// row of the team that mySWID owns with ">".
-func renderStandings(teams []espn.Team, mySWID string) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "  %-4s %-26s %-7s %5s %8s %8s  %s\n", "Seed", "Team", "W-L-T", "GB", "PF", "PA", "Streak")
-	for _, t := range teams {
-		marker := " "
-		if slices.Contains(t.Owners, mySWID) {
-			marker = ">"
+	titles := make([]string, len(tabs))
+	for i, t := range tabs {
+		titles[i] = " " + t.title + " "
+		if i == m.active {
+			titles[i] = activeTabStyle.Render(titles[i])
 		}
-		r := t.Record.Overall
-		fmt.Fprintf(&b, "%s %-4d %-26s %-7s %5.1f %8.1f %8.1f  %s\n",
-			marker, t.PlayoffSeed, t.Name,
-			fmt.Sprintf("%d-%d-%d", r.Wins, r.Losses, r.Ties),
-			r.GamesBack, r.PointsFor, r.PointsAgainst, streak(r))
 	}
-	return b.String()
+	bar := strings.Join(titles, " ")
+	help := fmt.Sprintf("tab/shift+tab switch · 1-%d jump · q quit", len(tabs))
+	return tea.NewView(bar + "\n\n" + tabs[m.active].view(m) + "\n" + help + "\n")
 }
 
-// streak formats a streak as "W3", "L1", or "T2".
-func streak(r espn.Record) string {
-	if r.StreakLength == 0 || r.StreakType == "" {
-		return "-"
+// render shows a loading line until r is done, then the error if the fetch
+// failed, and otherwise f applied to the data. what names the data, as in
+// "Loading standings...".
+func render[T any](r result[T], what string, f func(T) string) string {
+	switch {
+	case !r.done:
+		return fmt.Sprintf("Loading %s...\n", what)
+	case r.err != nil:
+		return fmt.Sprintf("Could not load %s:\n%v\n", what, r.err)
 	}
-	return fmt.Sprintf("%s%d", r.StreakType[:1], r.StreakLength)
+	return f(r.val)
 }
