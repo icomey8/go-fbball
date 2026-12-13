@@ -8,8 +8,6 @@ import (
 	"fbball_tui/espn"
 )
 
-// viewMatchups is the body of the Matchups tab. It needs the league for team
-// names, so a league load failure shows here too.
 func viewMatchups(m model) string {
 	return render(m.league, "league", func(league espn.League) string {
 		return render(m.matchups, "matchups", func(matchups []espn.Matchup) string {
@@ -18,8 +16,6 @@ func viewMatchups(m model) string {
 	})
 }
 
-// renderMatchups draws one row per matchup, home team first, and marks the
-// row where the team that mySWID owns plays with ">".
 func renderMatchups(matchups []espn.Matchup, teams []espn.Team, mySWID string) string {
 	names := map[int]string{}
 	mine := map[int]bool{}

@@ -77,7 +77,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case result[espn.League]:
 		m.league = msg
 		if msg.err == nil {
-			// The scoreboard needs the current matchup period from the league.
 			period := msg.val.Status.CurrentMatchupPeriod
 			return m, func() tea.Msg {
 				matchups, err := m.client.Scoreboard(context.Background(), period)

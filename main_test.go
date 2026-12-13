@@ -167,7 +167,6 @@ func TestMatchupsShowEveryMatchupAndMarkMine(t *testing.T) {
 	if len(rows) != 5 {
 		t.Fatalf("want 5 matchup rows, got %d:\n%s", len(rows), got)
 	}
-	// Row 2 is Echo at home against Foxtrot, my team, away.
 	for i, row := range rows {
 		home, away := names[2*i], names[2*i+1]
 		if !strings.Contains(row, home) || !strings.Contains(row, away) {
@@ -176,8 +175,8 @@ func TestMatchupsShowEveryMatchupAndMarkMine(t *testing.T) {
 		if score := fmt.Sprintf("%.1f - %.1f", 100+float64(i)+0.5, float64(i)+0.25); !strings.Contains(strings.Join(strings.Fields(row), " "), score) {
 			t.Errorf("row %d = %q, want score %q", i, row, score)
 		}
-		if mine := strings.HasPrefix(row, ">"); mine != (i == 2) {
-			t.Errorf("row %d = %q, only my matchup (row 2) should start with '>'", i, row)
+		if mine := strings.HasPrefix(row, ">"); mine != strings.Contains(row, "Foxtrot") {
+			t.Errorf("row %d = %q, only the row with my team, Foxtrot, should start with '>'", i, row)
 		}
 	}
 }
