@@ -54,7 +54,7 @@ type tab struct {
 // tabs lists every page in tab bar order. Adding a page means adding a row.
 var tabs = []tab{
 	{"Standings", viewStandings},
-	placeholder("Matchups"),
+	{"Matchups", viewMatchups},
 	placeholder("My Roster"),
 	placeholder("Free Agents"),
 	placeholder("Activity"),
