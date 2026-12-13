@@ -3,7 +3,9 @@ package espn
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/url"
+	"slices"
 	"strconv"
 )
 
@@ -14,22 +16,9 @@ func (c *Client) League(ctx context.Context) (League, error) {
 	return out, err
 }
 
-// Standings returns every team's record and seed.
-func (c *Client) Standings(ctx context.Context) ([]Team, error) {
-	var out struct {
-		Teams []Team `json:"teams"`
-	}
-	err := c.get(ctx, "", []string{"mTeam", "mStandings"}, nil, nil, &out)
-	return out.Teams, err
-}
-
-// Rosters returns every team's roster. scoringPeriodID picks the day;
-// 0 means the current one.
+// Rosters returns every team's roster on scoringPeriodID (one day).
 func (c *Client) Rosters(ctx context.Context, scoringPeriodID int) ([]TeamRoster, error) {
-	q := url.Values{}
-	if scoringPeriodID > 0 {
-		q.Set("scoringPeriodId", strconv.Itoa(scoringPeriodID))
-	}
+	q := url.Values{"scoringPeriodId": {strconv.Itoa(scoringPeriodID)}}
 	var out struct {
 		Teams []TeamRoster `json:"teams"`
 	}
@@ -115,7 +104,7 @@ func (c *Client) RecentActivity(ctx context.Context, size int) ([]Activity, erro
 			"offset":                      0,
 			"sortMessageDate":             map[string]any{"sortPriority": 1, "sortAsc": false},
 			"sortFor":                     map[string]any{"sortPriority": 2, "sortAsc": false},
-			"filterIncludeMessageTypeIds": map[string]any{"value": activityMessageTypes},
+			"filterIncludeMessageTypeIds": map[string]any{"value": slices.Collect(maps.Keys(ActivityTypes))},
 		},
 	}
 	var out struct {

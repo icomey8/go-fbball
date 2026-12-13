@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -40,9 +39,9 @@ type result[T any] struct {
 }
 
 type model struct {
-	client    *espn.Client
-	active    int                 // index into tabs of the tab on screen
-	standings result[[]espn.Team] // teams sorted by playoff seed
+	client *espn.Client
+	active int // index into tabs of the tab on screen
+	league result[espn.League]
 }
 
 // tab is one page of the app. view draws the page body below the tab bar.
@@ -67,16 +66,15 @@ func placeholder(title string) tab {
 
 func (m model) Init() tea.Cmd {
 	return func() tea.Msg {
-		teams, err := m.client.Standings(context.Background())
-		return result[[]espn.Team]{val: teams, err: err, done: true}
+		league, err := m.client.League(context.Background())
+		return result[espn.League]{val: league, err: err, done: true}
 	}
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
-	case result[[]espn.Team]:
-		m.standings = msg
-		slices.SortFunc(m.standings.val, func(a, b espn.Team) int { return a.PlayoffSeed - b.PlayoffSeed })
+	case result[espn.League]:
+		m.league = msg
 	case tea.KeyPressMsg:
 		switch key := msg.String(); key {
 		case "q", "esc", "ctrl+c":
