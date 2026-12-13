@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"fbball_tui/espn"
@@ -11,17 +10,15 @@ import (
 func viewMatchups(m model) string {
 	return render(m.league, "league", func(league espn.League) string {
 		return render(m.matchups, "matchups", func(matchups []espn.Matchup) string {
-			return renderMatchups(matchups, league.Teams, m.client.Creds.SWID)
+			return renderMatchups(matchups, league.Teams, myTeamID(league, m.client.Creds.SWID))
 		})
 	})
 }
 
-func renderMatchups(matchups []espn.Matchup, teams []espn.Team, mySWID string) string {
+func renderMatchups(matchups []espn.Matchup, teams []espn.Team, myID int) string {
 	names := map[int]string{}
-	mine := map[int]bool{}
 	for _, t := range teams {
 		names[t.ID] = t.Name
-		mine[t.ID] = slices.Contains(t.Owners, mySWID)
 	}
 	name := func(id int) string {
 		if n, ok := names[id]; ok {
@@ -34,7 +31,7 @@ func renderMatchups(matchups []espn.Matchup, teams []espn.Team, mySWID string) s
 	for _, mu := range matchups {
 		home, away := mu.Home, mu.Away
 		marker := " "
-		if mine[home.TeamID] || (away != nil && mine[away.TeamID]) {
+		if home.TeamID == myID || (away != nil && away.TeamID == myID) {
 			marker = ">"
 		}
 		if away == nil {
