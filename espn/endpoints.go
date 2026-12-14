@@ -2,7 +2,6 @@ package espn
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"net/url"
 	"slices"
@@ -83,7 +82,7 @@ func (c *Client) PlayerInfo(ctx context.Context, playerIDs []int, recentGames in
 			"filterIds": map[string]any{"value": playerIDs},
 			"filterStatsForTopScoringPeriodIds": map[string]any{
 				"value":           recentGames,
-				"additionalValue": []string{fmt.Sprint(SplitSeasonTotal, c.Season), fmt.Sprint(SplitSeasonProjection, c.Season)},
+				"additionalValue": []string{SplitID(SplitSeasonTotal, c.Season), SplitID(SplitSeasonProjection, c.Season)},
 			},
 		},
 	}
