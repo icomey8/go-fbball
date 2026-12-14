@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"fbball_tui/espn"
 )
@@ -20,7 +21,8 @@ func team(id, seed int, name, owner string) espn.Team {
 	return t
 }
 
-func view(m tea.Model) string { return m.View().Content }
+// view returns the screen as plain text, without colors.
+func view(m tea.Model) string { return ansi.Strip(m.View().Content) }
 
 func TestStandingsShowLoadingThenTeamsBySeed(t *testing.T) {
 	m := newTestModel()
@@ -257,6 +259,30 @@ func TestRosterListsStartersThenBenchThenIR(t *testing.T) {
 	}
 	if row := lineWith(got, "Bench Guy"); !strings.Contains(row, "LAL") {
 		t.Errorf("row %q is missing the pro team LAL", row)
+	}
+}
+
+func TestRosterColorsSlotsByPositionGroup(t *testing.T) {
+	m, _ := newTestModel().Update(result[espn.League]{done: true, val: espn.League{Teams: []espn.Team{team(myTeam, 1, "My Team", "{ME}")}}})
+	m, _ = m.Update(result[[]espn.TeamRoster]{done: true, val: []espn.TeamRoster{myRoster(
+		entry(0, "Point Guy", 1, "ACTIVE"),
+		entry(5, "Combo Guard", 1, "ACTIVE"),
+		entry(4, "Center Guy", 1, "ACTIVE"),
+	)}})
+	raw := press(m, digitKey('3')).View().Content
+	// slotStyle is the escape sequence that starts the row's slot label.
+	slotStyle := func(name string) string {
+		row := lineWith(raw, name)
+		if !strings.HasPrefix(row, "\x1b[") {
+			t.Fatalf("row %q does not start with a color", row)
+		}
+		return row[:strings.IndexByte(row, 'm')+1]
+	}
+	if pg, g := slotStyle("Point Guy"), slotStyle("Combo Guard"); pg != g {
+		t.Errorf("PG and G are both guards but are styled %q and %q", pg, g)
+	}
+	if pg, c := slotStyle("Point Guy"), slotStyle("Center Guy"); pg == c {
+		t.Errorf("PG and C share the style %q, want different colors", pg)
 	}
 }
 

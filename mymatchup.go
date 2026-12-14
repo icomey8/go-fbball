@@ -32,7 +32,7 @@ func renderMyMatchup(matchups []espn.Matchup, teams []espn.Team, myID int) strin
 
 func renderHeadToHead(teams []espn.Team, mine espn.MatchupSide, theirs *espn.MatchupSide) string {
 	var b strings.Builder
-	header := lineupCell("Slot", "Player", "Week")
+	header := fmt.Sprintf("%-5s %s", "Slot", lineupCell("Player", "Week"))
 	if theirs == nil {
 		fmt.Fprintf(&b, "%s  %.1f  Bye this week\n\n%s\n", teamName(teams, mine.TeamID), mine.TotalPointsLive, header)
 		for _, row := range lineupCells(mine) {
@@ -45,14 +45,14 @@ func renderHeadToHead(teams []espn.Team, mine espn.MatchupSide, theirs *espn.Mat
 	fmt.Fprintf(&b, "%s │ %s\n", header, header)
 	left, right := lineupCells(mine), lineupCells(*theirs)
 	for i := range max(len(left), len(right)) {
-		l, r := "", ""
+		l, r := strings.Repeat(" ", len(header)), ""
 		if i < len(left) {
 			l = left[i]
 		}
 		if i < len(right) {
 			r = right[i]
 		}
-		fmt.Fprintf(&b, "%-*s │ %s\n", len(header), l, r)
+		fmt.Fprintf(&b, "%s │ %s\n", l, r)
 	}
 	return b.String()
 }
@@ -71,13 +71,13 @@ func lineupCells(s espn.MatchupSide) []string {
 		if p, ok := week[e.PlayerID]; ok {
 			pts = fmt.Sprintf("%.1f", p)
 		}
-		cells = append(cells, lineupCell(espn.LineupSlots[e.LineupSlotID], e.PlayerPoolEntry.Player.FullName, pts))
+		cells = append(cells, slotLabel(e.LineupSlotID)+" "+lineupCell(e.PlayerPoolEntry.Player.FullName, pts))
 	}
 	return cells
 }
 
-// lineupCell truncates the player name so the two columns stay aligned and
-// fit in 100 columns.
-func lineupCell(slot, player, pts string) string {
-	return fmt.Sprintf("%-5s %-26.26s %6s", slot, player, pts)
+// lineupCell is a cell after its slot label. It truncates the player name so
+// the two columns stay aligned and fit in 100 columns.
+func lineupCell(player, pts string) string {
+	return fmt.Sprintf("%-26.26s %6s", player, pts)
 }
