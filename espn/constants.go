@@ -1,5 +1,7 @@
 package espn
 
+import "strconv"
+
 // LineupSlots names a RosterEntry.LineupSlotID or a Player.EligibleSlots entry.
 var LineupSlots = map[int]string{
 	0: "PG", 1: "SG", 2: "SF", 3: "PF", 4: "C",
@@ -37,6 +39,12 @@ const (
 	SplitSeasonTotal      = "00"
 	SplitSeasonProjection = "10"
 )
+
+// SplitID is the StatSplit.ID of a season-long split, such as
+// SplitID(SplitSeasonTotal, 2027) == "002027".
+func SplitID(prefix string, season int) string {
+	return prefix + strconv.Itoa(season)
+}
 
 // StatSplits names the two-digit prefix of a StatSplit.ID
 // (StatSourceID then StatSplitTypeID).
