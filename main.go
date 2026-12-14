@@ -59,12 +59,7 @@ var tabs = []tab{
 	{"Matchups", viewMatchups},
 	{"My Roster", viewRoster},
 	{"Free Agents", viewFreeAgents},
-	placeholder("Activity"),
-}
-
-// placeholder is a tab whose page is not built yet.
-func placeholder(title string) tab {
-	return tab{title, func(model) string { return title + ": coming soon.\n" }}
+	{"My Matchup", viewMyMatchup},
 }
 
 func (m model) Init() tea.Cmd {

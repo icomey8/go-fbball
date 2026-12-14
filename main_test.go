@@ -86,7 +86,7 @@ func press(m tea.Model, keys ...tea.KeyPressMsg) tea.Model {
 
 func TestTabBarShowsEveryTitle(t *testing.T) {
 	got := view(newTestModel())
-	for _, title := range []string{"Standings", "Matchups", "My Roster", "Free Agents", "Activity"} {
+	for _, title := range []string{"Standings", "Matchups", "My Roster", "Free Agents", "My Matchup"} {
 		if !strings.Contains(got, title) {
 			t.Errorf("tab bar is missing %q:\n%s", title, got)
 		}
@@ -104,10 +104,12 @@ func TestTabMovesToMatchups(t *testing.T) {
 	}
 }
 
-func TestShiftTabFromStandingsWrapsToActivity(t *testing.T) {
-	got := view(press(newTestModel(), shiftTabKey))
-	if !strings.Contains(got, "Activity: coming soon.") {
-		t.Errorf("after shift+tab, view = %q, want the Activity placeholder", got)
+func TestShiftTabFromStandingsWrapsToMyMatchup(t *testing.T) {
+	m, _ := newTestModel().Update(result[espn.League]{done: true, val: espn.League{Teams: []espn.Team{team(myTeam, 1, "My Team", "{ME}")}}})
+	m, _ = m.Update(result[[]espn.Matchup]{done: true, val: []espn.Matchup{{Home: side(myTeam, 1)}}})
+	got := view(press(m, shiftTabKey))
+	if !strings.Contains(got, "Bye this week") {
+		t.Errorf("after shift+tab, view = %q, want the My Matchup tab", got)
 	}
 }
 
@@ -336,5 +338,104 @@ func TestFreeAgentWithoutSeasonSplitShowsDash(t *testing.T) {
 	row := strings.Fields(lineWith(got, "Rookie Guy"))
 	if len(row) == 0 || row[len(row)-1] != "-" {
 		t.Errorf("row = %v, want the average column to be -", row)
+	}
+}
+
+// lineupSide is one side of a matchup: players is today's lineup, and week
+// maps a player's name to their points for the week. Player ids are the
+// players' indexes in the lineup, offset by teamID so they differ across teams.
+func lineupSide(teamID int, live float64, players []espn.RosterEntry, week map[string]float64) espn.MatchupSide {
+	s := side(teamID, live)
+	for i, e := range players {
+		e.PlayerID = teamID*100 + i
+		s.RosterForCurrentScoringPeriod.Entries = append(s.RosterForCurrentScoringPeriod.Entries, e)
+		if pts, ok := week[e.PlayerPoolEntry.Player.FullName]; ok {
+			w := espn.RosterEntry{PlayerID: e.PlayerID}
+			w.PlayerPoolEntry.AppliedStatTotal = pts
+			s.RosterForMatchupPeriod.Entries = append(s.RosterForMatchupPeriod.Entries, w)
+		}
+	}
+	return s
+}
+
+func myMatchupTab(t *testing.T, matchups ...espn.Matchup) string {
+	t.Helper()
+	m, cmd := newTestModel().Update(result[espn.League]{done: true, val: espn.League{Teams: []espn.Team{
+		team(1, 1, "Their Team", "{THEM}"),
+		team(myTeam, 2, "My Team", "{ME}"),
+		team(7, 3, "Other Team", "{OTHER}"),
+		team(8, 4, "Another Team", "{OTHER}"),
+	}}})
+	if cmd == nil {
+		t.Fatal("league arrived but no matchups fetch started")
+	}
+	m, _ = m.Update(result[[]espn.Matchup]{done: true, val: matchups})
+	return view(press(m, digitKey('5')))
+}
+
+func TestMyMatchupPutsMyTeamOnTheLeftWhenAway(t *testing.T) {
+	other, away := side(8, 10), lineupSide(myTeam, 843, []espn.RosterEntry{
+		entry(12, "My Bench Guy", 1, "ACTIVE"),
+		entry(0, "My Point Guy", 1, "ACTIVE"),
+		entry(4, "My Center With A Very Long Name", 1, "ACTIVE"),
+	}, map[string]float64{"My Point Guy": 301.5, "My Center With A Very Long Name": 120})
+	home := lineupSide(1, 812.5, []espn.RosterEntry{
+		entry(1, "Their Shooting Guy", 1, "ACTIVE"),
+		entry(0, "Their Point Guy", 1, "ACTIVE"),
+	}, map[string]float64{"Their Point Guy": 200, "Their Shooting Guy": 99.5})
+	got := myMatchupTab(t,
+		espn.Matchup{Home: side(7, 5), Away: &other},
+		espn.Matchup{Home: home, Away: &away},
+	)
+
+	if header := strings.Join(strings.Fields(lineWith(got, "843.0")), " "); header != "My Team 843.0 - 812.5 Their Team" {
+		t.Fatalf("header = %q, want my team and score first:\n%s", header, got)
+	}
+	want := [][2][]string{
+		{{"PG", "My", "Point", "Guy", "301.5"}, {"PG", "Their", "Point", "Guy", "200.0"}},
+		{{"C", "My", "Center", "With", "A", "Very", "Long", "120.0"}, {"SG", "Their", "Shooting", "Guy", "99.5"}},
+		{{"BE", "My", "Bench", "Guy", "-"}, nil},
+	}
+	for _, w := range want {
+		row := lineWith(got, w[0][1]+" "+w[0][2])
+		mine, theirs, ok := strings.Cut(row, "│")
+		if !ok {
+			t.Fatalf("row %q has no column divider:\n%s", row, got)
+		}
+		if g := strings.Fields(mine); strings.Join(g, " ") != strings.Join(w[0], " ") {
+			t.Errorf("left cell = %v, want %v", g, w[0])
+		}
+		if g := strings.Fields(theirs); strings.Join(g, " ") != strings.Join(w[1], " ") {
+			t.Errorf("right cell = %v, want %v", g, w[1])
+		}
+	}
+	if pg, c, be := strings.Index(got, "My Point Guy"), strings.Index(got, "My Center"), strings.Index(got, "My Bench Guy"); !(pg < c && c < be) {
+		t.Errorf("want my players in slot order PG, C, BE:\n%s", got)
+	}
+	if strings.Contains(got, "Other Team") {
+		t.Errorf("a matchup I am not in is showing:\n%s", got)
+	}
+	for _, line := range strings.Split(got, "\n") {
+		if n := len([]rune(line)); n > 100 {
+			t.Errorf("line is %d columns, want at most 100: %q", n, line)
+		}
+	}
+}
+
+func TestMyMatchupShowsBye(t *testing.T) {
+	got := myMatchupTab(t, espn.Matchup{Home: lineupSide(myTeam, 42, []espn.RosterEntry{entry(0, "My Point Guy", 1, "ACTIVE")}, map[string]float64{"My Point Guy": 42})})
+	if header := strings.Join(strings.Fields(lineWith(got, "My Team")), " "); header != "My Team 42.0 Bye this week" {
+		t.Errorf("header = %q, want my score and the bye:\n%s", header, got)
+	}
+	if row := strings.Join(strings.Fields(lineWith(got, "My Point Guy")), " "); row != "PG My Point Guy 42.0" {
+		t.Errorf("row = %q, want my player alone with week points", row)
+	}
+}
+
+func TestMyMatchupShowsLeagueError(t *testing.T) {
+	m, _ := newTestModel().Update(result[espn.League]{done: true, err: espn.ErrUnauthorized})
+	got := view(press(m, digitKey('5')))
+	if !strings.Contains(got, espn.ErrUnauthorized.Error()) || strings.Contains(got, "Loading") {
+		t.Errorf("view = %q, want the league error and no loading line", got)
 	}
 }
