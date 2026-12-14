@@ -128,10 +128,10 @@ func TestStandingsArrivingOnAnotherTabShowAfterSwitchingBack(t *testing.T) {
 	}
 }
 
-func TestLeagueStartsScoreboardFetch(t *testing.T) {
+func TestLeagueStartsMatchupsFetch(t *testing.T) {
 	_, cmd := newTestModel().Update(result[espn.League]{done: true, val: espn.League{}})
 	if cmd == nil {
-		t.Fatal("league arrived but Update returned no command, want the scoreboard fetch")
+		t.Fatal("league arrived but Update returned no command, want the matchups fetch")
 	}
 }
 
@@ -199,7 +199,7 @@ func TestMatchupsShowByeAlone(t *testing.T) {
 func TestMatchupsShowLeagueLoadError(t *testing.T) {
 	m, cmd := newTestModel().Update(result[espn.League]{done: true, err: espn.ErrUnauthorized})
 	if cmd != nil {
-		t.Error("league failed but Update returned a command, want no scoreboard fetch")
+		t.Error("league failed but Update returned a command, want no matchups fetch")
 	}
 	got := view(press(m, digitKey('2')))
 	if !strings.Contains(got, espn.ErrUnauthorized.Error()) || strings.Contains(got, "Loading") {

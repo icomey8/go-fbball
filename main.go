@@ -82,7 +82,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			league := msg.val
 			return m, tea.Batch(
 				func() tea.Msg {
-					matchups, err := m.client.Scoreboard(context.Background(), league.Status.CurrentMatchupPeriod)
+					matchups, err := m.client.BoxScores(context.Background(), league.Status.CurrentMatchupPeriod, league.ScoringPeriodID)
 					return result[[]espn.Matchup]{val: matchups, err: err, done: true}
 				},
 				func() tea.Msg {
