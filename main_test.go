@@ -25,8 +25,8 @@ func team(id, seed int, name, owner string) espn.Team {
 func view(m tea.Model) string { return ansi.Strip(m.View().Content) }
 
 func TestStandingsShowLoadingThenTeamsBySeed(t *testing.T) {
-	m := newTestModel()
-	if got := view(m); !strings.Contains(got, "Loading") {
+	m := openTab(newTestModel(), "Standings")
+	if got := view(m); !strings.Contains(got, "Loading standings...") {
 		t.Fatalf("before data arrives, view = %q, want a loading line", got)
 	}
 
@@ -53,8 +53,8 @@ func TestStandingsShowLoadingThenTeamsBySeed(t *testing.T) {
 }
 
 func TestStandingsShowLoadError(t *testing.T) {
-	next, _ := newTestModel().Update(result[espn.League]{done: true, err: espn.ErrUnauthorized})
-	if got := view(next); !strings.Contains(got, espn.ErrUnauthorized.Error()) {
+	next, _ := openTab(newTestModel(), "Standings").Update(result[espn.League]{done: true, err: espn.ErrUnauthorized})
+	if got := view(next); !strings.Contains(got, "Could not load standings") {
 		t.Fatalf("view = %q, want the load error", got)
 	}
 }
@@ -76,8 +76,6 @@ var (
 	shiftTabKey = tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
 )
 
-func digitKey(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Text: string(r)} }
-
 // press sends each key to m in order and returns the resulting model.
 func press(m tea.Model, keys ...tea.KeyPressMsg) tea.Model {
 	for _, k := range keys {
@@ -86,46 +84,65 @@ func press(m tea.Model, keys ...tea.KeyPressMsg) tea.Model {
 	return m
 }
 
-func TestTabBarShowsEveryTitle(t *testing.T) {
-	got := view(newTestModel())
-	for _, title := range []string{"Standings", "Matchups", "My Roster", "Free Agents", "My Matchup"} {
-		if !strings.Contains(got, title) {
-			t.Errorf("tab bar is missing %q:\n%s", title, got)
+// openTab presses the digit key of the tab with the given title.
+func openTab(m tea.Model, title string) tea.Model {
+	for i, t := range tabs {
+		if t.title == title {
+			digit := rune('1' + i)
+			return press(m, tea.KeyPressMsg{Code: digit, Text: string(digit)})
 		}
 	}
+	panic("no tab titled " + title)
 }
 
-func TestTabMovesToMatchups(t *testing.T) {
-	m, _ := newTestModel().Update(result[espn.League]{done: true, val: espn.League{Teams: []espn.Team{team(1, 1, "First Place", "{ME}")}}})
-	got := view(press(m, tabKey))
-	if !strings.Contains(got, "Loading matchups...") {
-		t.Errorf("after tab, view = %q, want the Matchups tab loading", got)
+func TestTabBarOrderOpensOnMyMatchup(t *testing.T) {
+	var m tea.Model = newTestModel()
+	bar := strings.Fields(strings.SplitN(view(m), "\n", 2)[0])
+	if got, want := strings.Join(bar, " "), "My Matchup My Roster Free Agents Matchups Standings"; got != want {
+		t.Errorf("tab bar = %q, want %q", got, want)
 	}
-	if strings.Contains(got, "First Place") {
-		t.Errorf("after tab, standings are still showing:\n%s", got)
+
+	m, _ = m.Update(result[espn.League]{done: true, val: espn.League{Teams: []espn.Team{team(myTeam, 1, "My Team", "{ME}")}}})
+	m, _ = m.Update(result[[]espn.Matchup]{done: true, val: []espn.Matchup{{Home: side(myTeam, 1)}}})
+	if got := view(m); !strings.Contains(got, "Bye this week") {
+		t.Errorf("with no key pressed, view = %q, want the My Matchup tab", got)
 	}
 }
 
-func TestShiftTabFromStandingsWrapsToMyMatchup(t *testing.T) {
+func TestTabMovesToMyRoster(t *testing.T) {
 	m, _ := newTestModel().Update(result[espn.League]{done: true, val: espn.League{Teams: []espn.Team{team(myTeam, 1, "My Team", "{ME}")}}})
 	m, _ = m.Update(result[[]espn.Matchup]{done: true, val: []espn.Matchup{{Home: side(myTeam, 1)}}})
+	got := view(press(m, tabKey))
+	if !strings.Contains(got, "Loading roster...") {
+		t.Errorf("after tab, view = %q, want the My Roster tab loading", got)
+	}
+	if strings.Contains(got, "Bye this week") {
+		t.Errorf("after tab, my matchup is still showing:\n%s", got)
+	}
+}
+
+func TestShiftTabFromMyMatchupWrapsToStandings(t *testing.T) {
+	m, _ := newTestModel().Update(result[espn.League]{done: true, val: espn.League{Teams: []espn.Team{team(1, 1, "First Place", "{ME}")}}})
 	got := view(press(m, shiftTabKey))
-	if !strings.Contains(got, "Bye this week") {
-		t.Errorf("after shift+tab, view = %q, want the My Matchup tab", got)
+	if !strings.Contains(got, "Streak") || !strings.Contains(got, "First Place") {
+		t.Errorf("after shift+tab, view = %q, want the Standings tab", got)
 	}
 }
 
 func TestDigitJumpsToTab(t *testing.T) {
 	m, _ := newTestModel().Update(result[espn.League]{done: true, val: espn.League{}})
-	got := view(press(m, digitKey('4')))
+	got := view(openTab(m, "Free Agents"))
 	if !strings.Contains(got, "Loading free agents...") {
-		t.Errorf("after 4, view = %q, want the Free Agents tab loading", got)
+		t.Errorf("view = %q, want the Free Agents tab loading", got)
 	}
 }
 
 func TestStandingsArrivingOnAnotherTabShowAfterSwitchingBack(t *testing.T) {
-	m := press(newTestModel(), tabKey)
+	m := press(openTab(newTestModel(), "Standings"), tabKey)
 	m, _ = m.Update(result[espn.League]{done: true, val: espn.League{Teams: []espn.Team{team(1, 1, "First Place", "{ME}")}}})
+	if got := view(m); strings.Contains(got, "First Place") {
+		t.Fatalf("after tab from Standings, view = %q, want it wrapped to another tab", got)
+	}
 	got := view(press(m, shiftTabKey))
 	if !strings.Contains(got, "First Place") {
 		t.Errorf("back on Standings, view = %q, want the team that arrived meanwhile", got)
@@ -161,7 +178,7 @@ func TestMatchupsShowEveryMatchupAndMarkMine(t *testing.T) {
 
 	m, _ := newTestModel().Update(result[espn.League]{done: true, val: league})
 	m, _ = m.Update(result[[]espn.Matchup]{done: true, val: matchups})
-	got := view(press(m, digitKey('2')))
+	got := view(openTab(m, "Matchups"))
 
 	var rows []string
 	for _, line := range strings.Split(got, "\n") {
@@ -190,7 +207,7 @@ func TestMatchupsShowByeAlone(t *testing.T) {
 	league := espn.League{Teams: []espn.Team{team(1, 1, "Rested Team", "{OTHER}")}}
 	m, _ := newTestModel().Update(result[espn.League]{done: true, val: league})
 	m, _ = m.Update(result[[]espn.Matchup]{done: true, val: []espn.Matchup{{Home: side(1, 42)}}})
-	got := view(press(m, digitKey('2')))
+	got := view(openTab(m, "Matchups"))
 
 	if !strings.Contains(got, "Rested Team") || !strings.Contains(got, "42.0") {
 		t.Fatalf("view = %q, want the bye team and its score", got)
@@ -205,7 +222,7 @@ func TestMatchupsShowLeagueLoadError(t *testing.T) {
 	if cmd != nil {
 		t.Error("league failed but Update returned a command, want no matchups fetch")
 	}
-	got := view(press(m, digitKey('2')))
+	got := view(openTab(m, "Matchups"))
 	if !strings.Contains(got, espn.ErrUnauthorized.Error()) || strings.Contains(got, "Loading") {
 		t.Fatalf("view = %q, want the league error and no loading line", got)
 	}
@@ -229,7 +246,7 @@ func rosterTab(t *testing.T, rosters ...espn.TeamRoster) string {
 		t.Fatal("league arrived but no roster fetch started")
 	}
 	m, _ = m.Update(result[[]espn.TeamRoster]{done: true, val: rosters})
-	return view(press(m, digitKey('3')))
+	return view(openTab(m, "My Roster"))
 }
 
 func myRoster(entries ...espn.RosterEntry) espn.TeamRoster {
@@ -269,7 +286,7 @@ func TestRosterColorsSlotsByPositionGroup(t *testing.T) {
 		entry(5, "Combo Guard", 1, "ACTIVE"),
 		entry(4, "Center Guy", 1, "ACTIVE"),
 	)}})
-	raw := press(m, digitKey('3')).View().Content
+	raw := openTab(m, "My Roster").View().Content
 	// slotStyle is the escape sequence that starts the row's slot label.
 	slotStyle := func(name string) string {
 		row := lineWith(raw, name)
@@ -307,7 +324,7 @@ func TestRosterShowsOnlyMyTeam(t *testing.T) {
 
 func TestRosterShowsLeagueError(t *testing.T) {
 	m, _ := newTestModel().Update(result[espn.League]{done: true, err: espn.ErrUnauthorized})
-	got := view(press(m, digitKey('3')))
+	got := view(openTab(m, "My Roster"))
 	if !strings.Contains(got, espn.ErrUnauthorized.Error()) || strings.Contains(got, "Loading") {
 		t.Errorf("view = %q, want the league error and no loading line", got)
 	}
@@ -338,7 +355,7 @@ func freeAgentsTab(t *testing.T, players ...espn.PoolPlayer) string {
 		t.Fatal("league arrived but no free agents fetch started")
 	}
 	m, _ = m.Update(result[[]espn.PoolPlayer]{done: true, val: players})
-	return view(press(m, digitKey('4')))
+	return view(openTab(m, "Free Agents"))
 }
 
 func TestFreeAgentsListInGivenOrderWithSeasonAverage(t *testing.T) {
@@ -410,7 +427,7 @@ func myMatchupModel(t *testing.T, matchups ...espn.Matchup) tea.Model {
 		t.Fatal("league arrived but no matchups fetch started")
 	}
 	m, _ = m.Update(result[[]espn.Matchup]{done: true, val: matchups})
-	return press(m, digitKey('5'))
+	return openTab(m, "My Matchup")
 }
 
 func myMatchupTab(t *testing.T, matchups ...espn.Matchup) string {
@@ -555,7 +572,7 @@ func TestMyMatchupShowsBye(t *testing.T) {
 
 func TestMyMatchupShowsLeagueError(t *testing.T) {
 	m, _ := newTestModel().Update(result[espn.League]{done: true, err: espn.ErrUnauthorized})
-	got := view(press(m, digitKey('5')))
+	got := view(openTab(m, "My Matchup"))
 	if !strings.Contains(got, espn.ErrUnauthorized.Error()) || strings.Contains(got, "Loading") {
 		t.Errorf("view = %q, want the league error and no loading line", got)
 	}

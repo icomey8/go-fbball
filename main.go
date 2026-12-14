@@ -60,11 +60,11 @@ type tab struct {
 
 // tabs lists every page in tab bar order. Adding a page means adding a row.
 var tabs = []tab{
-	{"Standings", viewStandings},
-	{"Matchups", viewMatchups},
+	{"My Matchup", viewMyMatchup},
 	{"My Roster", viewRoster},
 	{"Free Agents", viewFreeAgents},
-	{"My Matchup", viewMyMatchup},
+	{"Matchups", viewMatchups},
+	{"Standings", viewStandings},
 }
 
 func (m model) Init() tea.Cmd {
