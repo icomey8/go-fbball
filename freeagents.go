@@ -10,13 +10,11 @@ import (
 func viewFreeAgents(m model) string {
 	return render(m.league, "league", func(league espn.League) string {
 		return render(m.freeAgents, "free agents", func(players []espn.PoolPlayer) string {
-			return renderFreeAgents(players, fmt.Sprintf("%s%d", espn.SplitSeasonTotal, league.SeasonID))
+			return renderFreeAgents(players, espn.SplitID(espn.SplitSeasonTotal, league.SeasonID))
 		})
 	})
 }
 
-// renderFreeAgents keeps ESPN's order, which is most owned first. seasonSplit
-// is the StatSplit ID holding this season's actual totals.
 func renderFreeAgents(players []espn.PoolPlayer, seasonSplit string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%-26s %-3s %-4s %6s %6s\n", "Player", "Pos", "Team", "Own", "Avg")
