@@ -367,6 +367,9 @@ func TestFreeAgentWithoutSeasonSplitShowsDash(t *testing.T) {
 	}
 }
 
+// today is the scoring period id of the day the My Matchup tests run on.
+const today = 30
+
 // lineupSide is one side of a matchup: players is today's lineup, and week
 // maps a player's name to their points for the week. Player ids are the
 // players' indexes in the lineup, offset by teamID so they differ across teams.
@@ -384,9 +387,20 @@ func lineupSide(teamID int, live float64, players []espn.RosterEntry, week map[s
 	return s
 }
 
-func myMatchupTab(t *testing.T, matchups ...espn.Matchup) string {
+// scoredToday sets the side's score for today, a different score for
+// yesterday, and each lineup player's points today by name.
+func scoredToday(s espn.MatchupSide, total float64, points map[string]float64) espn.MatchupSide {
+	s.PointsByScoringPeriod = map[int]float64{today - 1: 999, today: total}
+	for i, e := range s.RosterForCurrentScoringPeriod.Entries {
+		s.RosterForCurrentScoringPeriod.Entries[i].PlayerPoolEntry.AppliedStatTotal = points[e.PlayerPoolEntry.Player.FullName]
+	}
+	return s
+}
+
+// myMatchupModel loads the league and matchups and opens the My Matchup tab.
+func myMatchupModel(t *testing.T, matchups ...espn.Matchup) tea.Model {
 	t.Helper()
-	m, cmd := newTestModel().Update(result[espn.League]{done: true, val: espn.League{Teams: []espn.Team{
+	m, cmd := newTestModel().Update(result[espn.League]{done: true, val: espn.League{ScoringPeriodID: today, Teams: []espn.Team{
 		team(1, 1, "Their Team", "{THEM}"),
 		team(myTeam, 2, "My Team", "{ME}"),
 		team(7, 3, "Other Team", "{OTHER}"),
@@ -396,33 +410,44 @@ func myMatchupTab(t *testing.T, matchups ...espn.Matchup) string {
 		t.Fatal("league arrived but no matchups fetch started")
 	}
 	m, _ = m.Update(result[[]espn.Matchup]{done: true, val: matchups})
-	return view(press(m, digitKey('5')))
+	return press(m, digitKey('5'))
 }
 
-func TestMyMatchupPutsMyTeamOnTheLeftWhenAway(t *testing.T) {
-	other, away := side(8, 10), lineupSide(myTeam, 843, []espn.RosterEntry{
+func myMatchupTab(t *testing.T, matchups ...espn.Matchup) string {
+	t.Helper()
+	return view(myMatchupModel(t, matchups...))
+}
+
+// awayMatchups puts my team away against Their Team, beside a matchup I am
+// not in. Today I lead 42.5 to 27.5, and for the week I lead 843 to 812.5.
+func awayMatchups() []espn.Matchup {
+	other := side(8, 10)
+	away := scoredToday(lineupSide(myTeam, 843, []espn.RosterEntry{
 		entry(12, "My Bench Guy", 1, "ACTIVE"),
 		entry(0, "My Point Guy", 1, "ACTIVE"),
 		entry(4, "My Center With A Very Long Name", 1, "ACTIVE"),
-	}, map[string]float64{"My Point Guy": 301.5, "My Center With A Very Long Name": 120})
-	home := lineupSide(1, 812.5, []espn.RosterEntry{
+	}, map[string]float64{"My Point Guy": 301.5, "My Center With A Very Long Name": 120}),
+		42.5, map[string]float64{"My Point Guy": 12.5, "My Center With A Very Long Name": 30, "My Bench Guy": 4})
+	home := scoredToday(lineupSide(1, 812.5, []espn.RosterEntry{
 		entry(1, "Their Shooting Guy", 1, "ACTIVE"),
 		entry(0, "Their Point Guy", 1, "ACTIVE"),
-	}, map[string]float64{"Their Point Guy": 200, "Their Shooting Guy": 99.5})
-	got := myMatchupTab(t,
-		espn.Matchup{Home: side(7, 5), Away: &other},
-		espn.Matchup{Home: home, Away: &away},
-	)
+	}, map[string]float64{"Their Point Guy": 200, "Their Shooting Guy": 99.5}),
+		27.5, map[string]float64{"Their Point Guy": 20, "Their Shooting Guy": 7.5})
+	return []espn.Matchup{{Home: side(7, 5), Away: &other}, {Home: home, Away: &away}}
+}
 
-	if header := strings.Join(strings.Fields(lineWith(got, "843.0")), " "); header != "My Team 843.0 - 812.5 Their Team" {
-		t.Fatalf("header = %q, want my team and score first:\n%s", header, got)
+// checkScores checks the mode line, the score header, and each lineup row,
+// given as {my cell's fields, their cell's fields} and found by my player's
+// first two name words.
+func checkScores(t *testing.T, got, mode, header string, rows [][2][]string) {
+	t.Helper()
+	if line := lineWith(got, " · "); !strings.HasPrefix(line, mode+" · ") {
+		t.Errorf("mode line = %q, want it to start with %q:\n%s", line, mode, got)
 	}
-	want := [][2][]string{
-		{{"PG", "My", "Point", "Guy", "301.5"}, {"PG", "Their", "Point", "Guy", "200.0"}},
-		{{"C", "My", "Center", "With", "A", "Very", "Long", "120.0"}, {"SG", "Their", "Shooting", "Guy", "99.5"}},
-		{{"BE", "My", "Bench", "Guy", "-"}, nil},
+	if h := strings.Join(strings.Fields(lineWith(got, "My Team")), " "); h != header {
+		t.Errorf("header = %q, want %q:\n%s", h, header, got)
 	}
-	for _, w := range want {
+	for _, w := range rows {
 		row := lineWith(got, w[0][1]+" "+w[0][2])
 		mine, theirs, ok := strings.Cut(row, "│")
 		if !ok {
@@ -434,6 +459,30 @@ func TestMyMatchupPutsMyTeamOnTheLeftWhenAway(t *testing.T) {
 		if g := strings.Fields(theirs); strings.Join(g, " ") != strings.Join(w[1], " ") {
 			t.Errorf("right cell = %v, want %v", g, w[1])
 		}
+	}
+}
+
+var (
+	todayRows = [][2][]string{
+		{{"PG", "My", "Point", "Guy", "12.5"}, {"PG", "Their", "Point", "Guy", "20.0"}},
+		{{"C", "My", "Center", "With", "A", "Very", "Long", "30.0"}, {"SG", "Their", "Shooting", "Guy", "7.5"}},
+		{{"BE", "My", "Bench", "Guy", "4.0"}, nil},
+	}
+	weekRows = [][2][]string{
+		{{"PG", "My", "Point", "Guy", "301.5"}, {"PG", "Their", "Point", "Guy", "200.0"}},
+		{{"C", "My", "Center", "With", "A", "Very", "Long", "120.0"}, {"SG", "Their", "Shooting", "Guy", "99.5"}},
+		{{"BE", "My", "Bench", "Guy", "-"}, nil},
+	}
+	wKey          = tea.KeyPressMsg{Code: 'w', Text: "w"}
+	releaseEvents = tea.KeyboardEnhancementsMsg{Flags: ansi.KittyDisambiguateEscapeCodes | ansi.KittyReportEventTypes}
+)
+
+func TestMyMatchupShowsTodayWithMyTeamOnTheLeftWhenAway(t *testing.T) {
+	got := myMatchupTab(t, awayMatchups()...)
+
+	checkScores(t, got, "Today", "My Team 42.5 - 27.5 Their Team", todayRows)
+	if cols := strings.Fields(lineWith(got, "Slot")); cols[len(cols)-1] != "Today" {
+		t.Errorf("column header = %v, want it to end with Today", cols)
 	}
 	if pg, c, be := strings.Index(got, "My Point Guy"), strings.Index(got, "My Center"), strings.Index(got, "My Bench Guy"); !(pg < c && c < be) {
 		t.Errorf("want my players in slot order PG, C, BE:\n%s", got)
@@ -448,13 +497,59 @@ func TestMyMatchupPutsMyTeamOnTheLeftWhenAway(t *testing.T) {
 	}
 }
 
-func TestMyMatchupShowsBye(t *testing.T) {
-	got := myMatchupTab(t, espn.Matchup{Home: lineupSide(myTeam, 42, []espn.RosterEntry{entry(0, "My Point Guy", 1, "ACTIVE")}, map[string]float64{"My Point Guy": 42})})
-	if header := strings.Join(strings.Fields(lineWith(got, "My Team")), " "); header != "My Team 42.0 Bye this week" {
-		t.Errorf("header = %q, want my score and the bye:\n%s", header, got)
+func TestMyMatchupShowsWeekWhileWIsHeld(t *testing.T) {
+	m, _ := myMatchupModel(t, awayMatchups()...).Update(releaseEvents)
+	if got := view(m); !strings.Contains(got, "hold w") {
+		t.Errorf("want a hint to hold w:\n%s", got)
 	}
-	if row := strings.Join(strings.Fields(lineWith(got, "My Point Guy")), " "); row != "PG My Point Guy 42.0" {
-		t.Errorf("row = %q, want my player alone with week points", row)
+
+	// A held key repeats its press, so the second press must not toggle.
+	for i := 1; i <= 2; i++ {
+		m = press(m, wKey)
+		got := view(m)
+		checkScores(t, got, "This week", "My Team 843.0 - 812.5 Their Team", weekRows)
+		if cols := strings.Fields(lineWith(got, "Slot")); cols[len(cols)-1] != "Week" {
+			t.Errorf("after press %d, column header = %v, want it to end with Week", i, cols)
+		}
+	}
+
+	m, _ = m.Update(tea.KeyReleaseMsg{Code: 'w'})
+	checkScores(t, view(m), "Today", "My Team 42.5 - 27.5 Their Team", todayRows)
+}
+
+func TestMyMatchupWTogglesWeekWithoutReleaseEvents(t *testing.T) {
+	m := myMatchupModel(t, awayMatchups()...)
+	if got := view(m); !strings.Contains(got, "w: toggle week") {
+		t.Errorf("want a hint that w toggles the week:\n%s", got)
+	}
+	m = press(m, wKey)
+	checkScores(t, view(m), "This week", "My Team 843.0 - 812.5 Their Team", weekRows)
+	m = press(m, wKey)
+	checkScores(t, view(m), "Today", "My Team 42.5 - 27.5 Their Team", todayRows)
+}
+
+func TestMyMatchupShowsBye(t *testing.T) {
+	m := myMatchupModel(t, espn.Matchup{Home: scoredToday(
+		lineupSide(myTeam, 42, []espn.RosterEntry{entry(0, "My Point Guy", 1, "ACTIVE")}, map[string]float64{"My Point Guy": 42}),
+		6, map[string]float64{"My Point Guy": 6},
+	)})
+	for _, c := range []struct {
+		mode, header, row string
+	}{
+		{"Today", "My Team 6.0 Bye this week", "PG My Point Guy 6.0"},
+		{"This week", "My Team 42.0 Bye this week", "PG My Point Guy 42.0"},
+	} {
+		got := view(m)
+		if line := lineWith(got, " · "); !strings.HasPrefix(line, c.mode+" · ") {
+			t.Errorf("mode line = %q, want %q", line, c.mode)
+		}
+		if header := strings.Join(strings.Fields(lineWith(got, "My Team")), " "); header != c.header {
+			t.Errorf("header = %q, want %q:\n%s", header, c.header, got)
+		}
+		if row := strings.Join(strings.Fields(lineWith(got, "My Point Guy")), " "); row != c.row {
+			t.Errorf("row = %q, want %q", row, c.row)
+		}
+		m = press(m, wKey)
 	}
 }
 
