@@ -21,7 +21,6 @@ func team(id, seed int, name, owner string) espn.Team {
 	return t
 }
 
-// view returns the screen as plain text, without colors.
 func view(m tea.Model) string { return ansi.Strip(m.View().Content) }
 
 func TestStandingsShowLoadingThenTeamsBySeed(t *testing.T) {
@@ -84,7 +83,6 @@ func press(m tea.Model, keys ...tea.KeyPressMsg) tea.Model {
 	return m
 }
 
-// openTab presses the digit key of the tab with the given title.
 func openTab(m tea.Model, title string) tea.Model {
 	for i, t := range tabs {
 		if t.title == title {
@@ -287,7 +285,6 @@ func TestRosterColorsSlotsByPositionGroup(t *testing.T) {
 		entry(4, "Center Guy", 1, "ACTIVE"),
 	)}})
 	raw := openTab(m, "My Roster").View().Content
-	// slotStyle is the escape sequence that starts the row's slot label.
 	slotStyle := func(name string) string {
 		row := lineWith(raw, name)
 		if !strings.HasPrefix(row, "\x1b[") {
@@ -384,12 +381,8 @@ func TestFreeAgentWithoutSeasonSplitShowsDash(t *testing.T) {
 	}
 }
 
-// today is the scoring period id of the day the My Matchup tests run on.
 const today = 30
 
-// lineupSide is one side of a matchup: players is today's lineup, and week
-// maps a player's name to their points for the week. Player ids are the
-// players' indexes in the lineup, offset by teamID so they differ across teams.
 func lineupSide(teamID int, live float64, players []espn.RosterEntry, week map[string]float64) espn.MatchupSide {
 	s := side(teamID, live)
 	for i, e := range players {
@@ -404,8 +397,6 @@ func lineupSide(teamID int, live float64, players []espn.RosterEntry, week map[s
 	return s
 }
 
-// scoredToday sets the side's score for today, a different score for
-// yesterday, and each lineup player's points today by name.
 func scoredToday(s espn.MatchupSide, total float64, points map[string]float64) espn.MatchupSide {
 	s.PointsByScoringPeriod = map[int]float64{today - 1: 999, today: total}
 	for i, e := range s.RosterForCurrentScoringPeriod.Entries {
@@ -414,7 +405,6 @@ func scoredToday(s espn.MatchupSide, total float64, points map[string]float64) e
 	return s
 }
 
-// myMatchupModel loads the league and matchups and opens the My Matchup tab.
 func myMatchupModel(t *testing.T, matchups ...espn.Matchup) tea.Model {
 	t.Helper()
 	m, cmd := newTestModel().Update(result[espn.League]{done: true, val: espn.League{ScoringPeriodID: today, Teams: []espn.Team{
@@ -435,8 +425,6 @@ func myMatchupTab(t *testing.T, matchups ...espn.Matchup) string {
 	return view(myMatchupModel(t, matchups...))
 }
 
-// awayMatchups puts my team away against Their Team, beside a matchup I am
-// not in. Today I lead 42.5 to 27.5, and for the week I lead 843 to 812.5.
 func awayMatchups() []espn.Matchup {
 	other := side(8, 10)
 	away := scoredToday(lineupSide(myTeam, 843, []espn.RosterEntry{
@@ -453,8 +441,6 @@ func awayMatchups() []espn.Matchup {
 	return []espn.Matchup{{Home: side(7, 5), Away: &other}, {Home: home, Away: &away}}
 }
 
-// scoreHeader returns the score header: the line with my team's name and
-// the two score lines below it.
 func scoreHeader(t *testing.T, got string) []string {
 	t.Helper()
 	lines := strings.Split(got, "\n")
@@ -467,10 +453,7 @@ func scoreHeader(t *testing.T, got string) []string {
 	return nil
 }
 
-// checkScores checks the mode line, the score header given as each line's
-// fields joined by single spaces, and each lineup row, given as {my cell's
-// fields, their cell's fields} and found by my player's first two name words.
-func checkScores(t *testing.T, got, mode string, header []string, rows [][2][]string) {
+func checkScores(t *testing.T, got, mode string, header []string, rows [][2]string) {
 	t.Helper()
 	if line := lineWith(got, " · "); !strings.HasPrefix(line, mode+" · ") {
 		t.Errorf("mode line = %q, want it to start with %q:\n%s", line, mode, got)
@@ -480,31 +463,30 @@ func checkScores(t *testing.T, got, mode string, header []string, rows [][2][]st
 			t.Errorf("header line %d = %q, want %q:\n%s", i, h, header[i], got)
 		}
 	}
-	for _, w := range rows {
-		row := lineWith(got, w[0][1]+" "+w[0][2])
-		mine, theirs, ok := strings.Cut(row, "│")
-		if !ok {
-			t.Fatalf("row %q has no column divider:\n%s", row, got)
+	words := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	shown := map[[2]string]bool{}
+	for _, line := range strings.Split(got, "\n") {
+		if mine, theirs, ok := strings.Cut(line, "│"); ok {
+			shown[[2]string{words(mine), words(theirs)}] = true
 		}
-		if g := strings.Fields(mine); strings.Join(g, " ") != strings.Join(w[0], " ") {
-			t.Errorf("left cell = %v, want %v", g, w[0])
-		}
-		if g := strings.Fields(theirs); strings.Join(g, " ") != strings.Join(w[1], " ") {
-			t.Errorf("right cell = %v, want %v", g, w[1])
+	}
+	for _, row := range rows {
+		if !shown[row] {
+			t.Errorf("no row %q │ %q:\n%s", row[0], row[1], got)
 		}
 	}
 }
 
 var (
-	todayRows = [][2][]string{
-		{{"PG", "My", "Point", "Guy", "12.5"}, {"PG", "Their", "Point", "Guy", "20.0"}},
-		{{"C", "My", "Center", "With", "A", "Very", "Long", "30.0"}, {"SG", "Their", "Shooting", "Guy", "7.5"}},
-		{{"BE", "My", "Bench", "Guy", "4.0"}, nil},
+	todayRows = [][2]string{
+		{"PG My Point Guy 12.5", "PG Their Point Guy 20.0"},
+		{"C My Center With A Very Long 30.0", "SG Their Shooting Guy 7.5"},
+		{"BE My Bench Guy 4.0", ""},
 	}
-	weekRows = [][2][]string{
-		{{"PG", "My", "Point", "Guy", "301.5"}, {"PG", "Their", "Point", "Guy", "200.0"}},
-		{{"C", "My", "Center", "With", "A", "Very", "Long", "120.0"}, {"SG", "Their", "Shooting", "Guy", "99.5"}},
-		{{"BE", "My", "Bench", "Guy", "-"}, nil},
+	weekRows = [][2]string{
+		{"PG My Point Guy 301.5", "PG Their Point Guy 200.0"},
+		{"C My Center With A Very Long 120.0", "SG Their Shooting Guy 99.5"},
+		{"BE My Bench Guy -", ""},
 	}
 	awayHeader    = []string{"My Team vs Their Team", "Week 843.0 - 812.5", "Today 42.5 - 27.5"}
 	wKey          = tea.KeyPressMsg{Code: 'w', Text: "w"}
@@ -542,8 +524,6 @@ func TestMyMatchupShowsWeekWhileWIsHeld(t *testing.T) {
 		t.Errorf("want a hint to hold w:\n%s", got)
 	}
 	before := strings.Join(scoreHeader(t, got), "\n")
-
-	// A held key repeats its press, so the second press must not toggle.
 	for i := 1; i <= 2; i++ {
 		m = press(m, wKey)
 		got := view(m)

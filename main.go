@@ -39,17 +39,13 @@ type result[T any] struct {
 }
 
 type model struct {
-	client     *espn.Client
-	activeTab  int
-	league     result[espn.League]
-	matchups   result[[]espn.Matchup]
-	rosters    result[[]espn.TeamRoster]
-	freeAgents result[[]espn.PoolPlayer]
-	// showWeek makes My Matchup show each player's points for the week
-	// instead of today. It is set while w is held, or toggled by w when
-	// keyReleases is false.
-	showWeek bool
-	// keyReleases reports whether the terminal sends key release events.
+	client      *espn.Client
+	activeTab   int
+	league      result[espn.League]
+	matchups    result[[]espn.Matchup]
+	rosters     result[[]espn.TeamRoster]
+	freeAgents  result[[]espn.PoolPlayer]
+	showWeek    bool
 	keyReleases bool
 }
 

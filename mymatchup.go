@@ -22,9 +22,6 @@ func viewMyMatchup(m model) string {
 	})
 }
 
-// renderMyMatchup draws my matchup with my side on the left: both teams'
-// scores for the week and for today, then both lineups side by side in slot
-// order with each player's points for today, or for the week when week is set.
 func renderMyMatchup(matchups []espn.Matchup, league espn.League, myID int, week bool) string {
 	for _, mu := range matchups {
 		switch {
@@ -43,7 +40,7 @@ func renderHeadToHead(league espn.League, mine espn.MatchupSide, theirs *espn.Ma
 	if week {
 		column = "Week"
 	}
-	header := fmt.Sprintf("%-5s %s", "Slot", lineupCell("Player", column))
+	header := fmt.Sprintf("%-*s %s", slotWidth, "Slot", lineupCell("Player", column))
 	myName := teamName(league.Teams, mine.TeamID)
 	if theirs == nil {
 		fmt.Fprintf(&b, "%s  Bye this week\n%s\n%s\n", myName, scoreLines(league.ScoringPeriodID, mine), header)
@@ -69,9 +66,6 @@ func renderHeadToHead(league espn.League, mine espn.MatchupSide, theirs *espn.Ma
 	return b.String()
 }
 
-// scoreLines returns a Week line with each side's total for the matchup week
-// so far and a Today line with each side's total for the day today, with
-// every score right-aligned to the widest so the columns line up.
 func scoreLines(today int, sides ...espn.MatchupSide) string {
 	lines := []struct {
 		label  string
@@ -99,10 +93,8 @@ func scoreLines(today int, sides ...espn.MatchupSide) string {
 	return b.String()
 }
 
-// lineupCells returns one cell per player in today's lineup, in slot order,
-// with the player's points today or, when week is set, for the matchup week
-// so far. Today's roster holds every player on the team; the week's holds
-// only the players who scored for it, so a missing player shows "-".
+// ESPN's RosterForMatchupPeriod holds only the players who scored in the
+// matchup, so a player missing from it shows "-".
 func lineupCells(s espn.MatchupSide, week bool) []string {
 	scored := s.RosterForCurrentScoringPeriod.Entries
 	if week {
@@ -123,8 +115,6 @@ func lineupCells(s espn.MatchupSide, week bool) []string {
 	return cells
 }
 
-// lineupCell is a cell after its slot label. It truncates the player name so
-// the two columns stay aligned and fit in 100 columns.
 func lineupCell(player, pts string) string {
-	return fmt.Sprintf("%-26.26s %6s", player, pts)
+	return fmt.Sprintf("%-*.*s %6s", nameWidth, nameWidth, player, pts)
 }
