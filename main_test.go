@@ -453,16 +453,32 @@ func awayMatchups() []espn.Matchup {
 	return []espn.Matchup{{Home: side(7, 5), Away: &other}, {Home: home, Away: &away}}
 }
 
-// checkScores checks the mode line, the score header, and each lineup row,
-// given as {my cell's fields, their cell's fields} and found by my player's
-// first two name words.
-func checkScores(t *testing.T, got, mode, header string, rows [][2][]string) {
+// scoreHeader returns the score header: the line with my team's name and
+// the two score lines below it.
+func scoreHeader(t *testing.T, got string) []string {
+	t.Helper()
+	lines := strings.Split(got, "\n")
+	for i, line := range lines {
+		if strings.Contains(line, "My Team") && i+3 <= len(lines) {
+			return lines[i : i+3]
+		}
+	}
+	t.Fatalf("no score header with My Team:\n%s", got)
+	return nil
+}
+
+// checkScores checks the mode line, the score header given as each line's
+// fields joined by single spaces, and each lineup row, given as {my cell's
+// fields, their cell's fields} and found by my player's first two name words.
+func checkScores(t *testing.T, got, mode string, header []string, rows [][2][]string) {
 	t.Helper()
 	if line := lineWith(got, " · "); !strings.HasPrefix(line, mode+" · ") {
 		t.Errorf("mode line = %q, want it to start with %q:\n%s", line, mode, got)
 	}
-	if h := strings.Join(strings.Fields(lineWith(got, "My Team")), " "); h != header {
-		t.Errorf("header = %q, want %q:\n%s", h, header, got)
+	for i, line := range scoreHeader(t, got) {
+		if h := strings.Join(strings.Fields(line), " "); h != header[i] {
+			t.Errorf("header line %d = %q, want %q:\n%s", i, h, header[i], got)
+		}
 	}
 	for _, w := range rows {
 		row := lineWith(got, w[0][1]+" "+w[0][2])
@@ -490,6 +506,7 @@ var (
 		{{"C", "My", "Center", "With", "A", "Very", "Long", "120.0"}, {"SG", "Their", "Shooting", "Guy", "99.5"}},
 		{{"BE", "My", "Bench", "Guy", "-"}, nil},
 	}
+	awayHeader    = []string{"My Team vs Their Team", "Week 843.0 - 812.5", "Today 42.5 - 27.5"}
 	wKey          = tea.KeyPressMsg{Code: 'w', Text: "w"}
 	releaseEvents = tea.KeyboardEnhancementsMsg{Flags: ansi.KittyDisambiguateEscapeCodes | ansi.KittyReportEventTypes}
 )
@@ -497,7 +514,11 @@ var (
 func TestMyMatchupShowsTodayWithMyTeamOnTheLeftWhenAway(t *testing.T) {
 	got := myMatchupTab(t, awayMatchups()...)
 
-	checkScores(t, got, "Today", "My Team 42.5 - 27.5 Their Team", todayRows)
+	checkScores(t, got, "Player points: today", awayHeader, todayRows)
+	week, day := scoreHeader(t, got)[1], scoreHeader(t, got)[2]
+	if strings.Index(week, " - ") != strings.Index(day, " - ") || len(week) != len(day) {
+		t.Errorf("scores do not line up:\n%s\n%s", week, day)
+	}
 	if cols := strings.Fields(lineWith(got, "Slot")); cols[len(cols)-1] != "Today" {
 		t.Errorf("column header = %v, want it to end with Today", cols)
 	}
@@ -516,22 +537,27 @@ func TestMyMatchupShowsTodayWithMyTeamOnTheLeftWhenAway(t *testing.T) {
 
 func TestMyMatchupShowsWeekWhileWIsHeld(t *testing.T) {
 	m, _ := myMatchupModel(t, awayMatchups()...).Update(releaseEvents)
-	if got := view(m); !strings.Contains(got, "hold w") {
+	got := view(m)
+	if !strings.Contains(got, "hold w") {
 		t.Errorf("want a hint to hold w:\n%s", got)
 	}
+	before := strings.Join(scoreHeader(t, got), "\n")
 
 	// A held key repeats its press, so the second press must not toggle.
 	for i := 1; i <= 2; i++ {
 		m = press(m, wKey)
 		got := view(m)
-		checkScores(t, got, "This week", "My Team 843.0 - 812.5 Their Team", weekRows)
+		checkScores(t, got, "Player points: week", awayHeader, weekRows)
 		if cols := strings.Fields(lineWith(got, "Slot")); cols[len(cols)-1] != "Week" {
 			t.Errorf("after press %d, column header = %v, want it to end with Week", i, cols)
+		}
+		if h := strings.Join(scoreHeader(t, got), "\n"); h != before {
+			t.Errorf("after press %d, header changed from\n%s\nto\n%s", i, before, h)
 		}
 	}
 
 	m, _ = m.Update(tea.KeyReleaseMsg{Code: 'w'})
-	checkScores(t, view(m), "Today", "My Team 42.5 - 27.5 Their Team", todayRows)
+	checkScores(t, view(m), "Player points: today", awayHeader, todayRows)
 }
 
 func TestMyMatchupWTogglesWeekWithoutReleaseEvents(t *testing.T) {
@@ -540,9 +566,9 @@ func TestMyMatchupWTogglesWeekWithoutReleaseEvents(t *testing.T) {
 		t.Errorf("want a hint that w toggles the week:\n%s", got)
 	}
 	m = press(m, wKey)
-	checkScores(t, view(m), "This week", "My Team 843.0 - 812.5 Their Team", weekRows)
+	checkScores(t, view(m), "Player points: week", awayHeader, weekRows)
 	m = press(m, wKey)
-	checkScores(t, view(m), "Today", "My Team 42.5 - 27.5 Their Team", todayRows)
+	checkScores(t, view(m), "Player points: today", awayHeader, todayRows)
 }
 
 func TestMyMatchupShowsBye(t *testing.T) {
@@ -551,18 +577,13 @@ func TestMyMatchupShowsBye(t *testing.T) {
 		6, map[string]float64{"My Point Guy": 6},
 	)})
 	for _, c := range []struct {
-		mode, header, row string
+		mode, row string
 	}{
-		{"Today", "My Team 6.0 Bye this week", "PG My Point Guy 6.0"},
-		{"This week", "My Team 42.0 Bye this week", "PG My Point Guy 42.0"},
+		{"Player points: today", "PG My Point Guy 6.0"},
+		{"Player points: week", "PG My Point Guy 42.0"},
 	} {
 		got := view(m)
-		if line := lineWith(got, " · "); !strings.HasPrefix(line, c.mode+" · ") {
-			t.Errorf("mode line = %q, want %q", line, c.mode)
-		}
-		if header := strings.Join(strings.Fields(lineWith(got, "My Team")), " "); header != c.header {
-			t.Errorf("header = %q, want %q:\n%s", header, c.header, got)
-		}
+		checkScores(t, got, c.mode, []string{"My Team Bye this week", "Week 42.0", "Today 6.0"}, nil)
 		if row := strings.Join(strings.Fields(lineWith(got, "My Point Guy")), " "); row != c.row {
 			t.Errorf("row = %q, want %q", row, c.row)
 		}

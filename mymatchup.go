@@ -10,21 +10,21 @@ import (
 func viewMyMatchup(m model) string {
 	return render(m.league, "league", func(league espn.League) string {
 		return render(m.matchups, "matchups", func(matchups []espn.Matchup) string {
-			mode, hint := "Today", "hold w: week score"
+			mode, hint := "today", "hold w: week"
 			if m.showWeek {
-				mode = "This week"
+				mode = "week"
 			}
 			if !m.keyReleases {
 				hint = "w: toggle week"
 			}
-			return mode + " · " + hint + "\n\n" + renderMyMatchup(matchups, league, myTeamID(league, m.client.Creds.SWID), m.showWeek)
+			return "Player points: " + mode + " · " + hint + "\n\n" + renderMyMatchup(matchups, league, myTeamID(league, m.client.Creds.SWID), m.showWeek)
 		})
 	})
 }
 
-// renderMyMatchup draws my matchup with my side on the left: a score line,
-// then both lineups side by side in slot order with each player's points.
-// The scores are today's, or the week's so far when week is set.
+// renderMyMatchup draws my matchup with my side on the left: both teams'
+// scores for the week and for today, then both lineups side by side in slot
+// order with each player's points for today, or for the week when week is set.
 func renderMyMatchup(matchups []espn.Matchup, league espn.League, myID int, week bool) string {
 	for _, mu := range matchups {
 		switch {
@@ -44,19 +44,18 @@ func renderHeadToHead(league espn.League, mine espn.MatchupSide, theirs *espn.Ma
 		column = "Week"
 	}
 	header := fmt.Sprintf("%-5s %s", "Slot", lineupCell("Player", column))
-	myTotal, myPoints := sidePoints(mine, league.ScoringPeriodID, week)
+	myName := teamName(league.Teams, mine.TeamID)
 	if theirs == nil {
-		fmt.Fprintf(&b, "%s  %.1f  Bye this week\n\n%s\n", teamName(league.Teams, mine.TeamID), myTotal, header)
-		for _, row := range lineupCells(mine, myPoints) {
+		fmt.Fprintf(&b, "%s  Bye this week\n%s\n%s\n", myName, scoreLines(league.ScoringPeriodID, mine), header)
+		for _, row := range lineupCells(mine, week) {
 			fmt.Fprintln(&b, row)
 		}
 		return b.String()
 	}
 
-	theirTotal, theirPoints := sidePoints(*theirs, league.ScoringPeriodID, week)
-	fmt.Fprintf(&b, "%s  %.1f - %.1f  %s\n\n", teamName(league.Teams, mine.TeamID), myTotal, theirTotal, teamName(league.Teams, theirs.TeamID))
+	fmt.Fprintf(&b, "%s  vs  %s\n%s\n", myName, teamName(league.Teams, theirs.TeamID), scoreLines(league.ScoringPeriodID, mine, *theirs))
 	fmt.Fprintf(&b, "%s │ %s\n", header, header)
-	left, right := lineupCells(mine, myPoints), lineupCells(*theirs, theirPoints)
+	left, right := lineupCells(mine, week), lineupCells(*theirs, week)
 	for i := range max(len(left), len(right)) {
 		l, r := strings.Repeat(" ", len(header)), ""
 		if i < len(left) {
@@ -70,25 +69,49 @@ func renderHeadToHead(league espn.League, mine espn.MatchupSide, theirs *espn.Ma
 	return b.String()
 }
 
-// sidePoints returns a side's total and each player's points by player id,
-// for the day today or, when week is set, for the matchup week so far.
-// Today's roster holds every player on the team; the week's holds only the
-// players who scored for it.
-func sidePoints(s espn.MatchupSide, today int, week bool) (float64, map[int]float64) {
-	total, entries := s.PointsByScoringPeriod[today], s.RosterForCurrentScoringPeriod.Entries
-	if week {
-		total, entries = s.TotalPointsLive, s.RosterForMatchupPeriod.Entries
+// scoreLines returns a Week line with each side's total for the matchup week
+// so far and a Today line with each side's total for the day today, with
+// every score right-aligned to the widest so the columns line up.
+func scoreLines(today int, sides ...espn.MatchupSide) string {
+	lines := []struct {
+		label  string
+		scores []string
+	}{{label: "Week"}, {label: "Today"}}
+	width := 0
+	for _, s := range sides {
+		for i, pts := range []float64{s.TotalPointsLive, s.PointsByScoringPeriod[today]} {
+			score := fmt.Sprintf("%.1f", pts)
+			lines[i].scores = append(lines[i].scores, score)
+			width = max(width, len(score))
+		}
 	}
-	points := map[int]float64{}
-	for _, e := range entries {
-		points[e.PlayerID] = e.PlayerPoolEntry.AppliedStatTotal
+	var b strings.Builder
+	for _, l := range lines {
+		fmt.Fprintf(&b, "%-8s", l.label)
+		for i, score := range l.scores {
+			if i > 0 {
+				b.WriteString(" - ")
+			}
+			fmt.Fprintf(&b, "%*s", width, score)
+		}
+		b.WriteString("\n")
 	}
-	return total, points
+	return b.String()
 }
 
 // lineupCells returns one cell per player in today's lineup, in slot order,
-// with the player's points, or "-" for a player missing from points.
-func lineupCells(s espn.MatchupSide, points map[int]float64) []string {
+// with the player's points today or, when week is set, for the matchup week
+// so far. Today's roster holds every player on the team; the week's holds
+// only the players who scored for it, so a missing player shows "-".
+func lineupCells(s espn.MatchupSide, week bool) []string {
+	scored := s.RosterForCurrentScoringPeriod.Entries
+	if week {
+		scored = s.RosterForMatchupPeriod.Entries
+	}
+	points := map[int]float64{}
+	for _, e := range scored {
+		points[e.PlayerID] = e.PlayerPoolEntry.AppliedStatTotal
+	}
 	var cells []string
 	for _, e := range byLineupSlot(s.RosterForCurrentScoringPeriod.Entries) {
 		pts := "-"

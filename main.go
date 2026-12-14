@@ -45,8 +45,9 @@ type model struct {
 	matchups   result[[]espn.Matchup]
 	rosters    result[[]espn.TeamRoster]
 	freeAgents result[[]espn.PoolPlayer]
-	// showWeek makes My Matchup show the week's scores instead of today's.
-	// It is set while w is held, or toggled by w when keyReleases is false.
+	// showWeek makes My Matchup show each player's points for the week
+	// instead of today. It is set while w is held, or toggled by w when
+	// keyReleases is false.
 	showWeek bool
 	// keyReleases reports whether the terminal sends key release events.
 	keyReleases bool
