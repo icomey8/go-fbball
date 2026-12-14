@@ -15,18 +15,17 @@ func viewMatchups(m model) string {
 	})
 }
 
-func renderMatchups(matchups []espn.Matchup, teams []espn.Team, myID int) string {
-	names := map[int]string{}
+func teamName(teams []espn.Team, id int) string {
 	for _, t := range teams {
-		names[t.ID] = t.Name
-	}
-	name := func(id int) string {
-		if n, ok := names[id]; ok {
-			return n
+		if t.ID == id {
+			return t.Name
 		}
-		return fmt.Sprintf("Team %d", id)
 	}
+	return fmt.Sprintf("Team %d", id)
+}
 
+func renderMatchups(matchups []espn.Matchup, teams []espn.Team, myID int) string {
+	name := func(id int) string { return teamName(teams, id) }
 	var b strings.Builder
 	for _, mu := range matchups {
 		home, away := mu.Home, mu.Away

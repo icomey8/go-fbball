@@ -39,12 +39,14 @@ type result[T any] struct {
 }
 
 type model struct {
-	client     *espn.Client
-	activeTab  int
-	league     result[espn.League]
-	matchups   result[[]espn.Matchup]
-	rosters    result[[]espn.TeamRoster]
-	freeAgents result[[]espn.PoolPlayer]
+	client      *espn.Client
+	activeTab   int
+	league      result[espn.League]
+	matchups    result[[]espn.Matchup]
+	rosters     result[[]espn.TeamRoster]
+	freeAgents  result[[]espn.PoolPlayer]
+	showWeek    bool
+	keyReleases bool
 }
 
 // tab is one page of the app. view draws the page body below the tab bar.
@@ -55,16 +57,11 @@ type tab struct {
 
 // tabs lists every page in tab bar order. Adding a page means adding a row.
 var tabs = []tab{
-	{"Standings", viewStandings},
-	{"Matchups", viewMatchups},
+	{"My Matchup", viewMyMatchup},
 	{"My Roster", viewRoster},
 	{"Free Agents", viewFreeAgents},
-	placeholder("Activity"),
-}
-
-// placeholder is a tab whose page is not built yet.
-func placeholder(title string) tab {
-	return tab{title, func(model) string { return title + ": coming soon.\n" }}
+	{"Matchups", viewMatchups},
+	{"Standings", viewStandings},
 }
 
 func (m model) Init() tea.Cmd {
@@ -82,7 +79,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			league := msg.val
 			return m, tea.Batch(
 				func() tea.Msg {
-					matchups, err := m.client.Scoreboard(context.Background(), league.Status.CurrentMatchupPeriod)
+					matchups, err := m.client.BoxScores(context.Background(), league.Status.CurrentMatchupPeriod, league.ScoringPeriodID)
 					return result[[]espn.Matchup]{val: matchups, err: err, done: true}
 				},
 				func() tea.Msg {
@@ -101,6 +98,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.rosters = msg
 	case result[[]espn.PoolPlayer]:
 		m.freeAgents = msg
+	case tea.KeyboardEnhancementsMsg:
+		m.keyReleases = msg.SupportsEventTypes()
+	case tea.KeyReleaseMsg:
+		if msg.String() == "w" {
+			m.showWeek = false
+		}
 	case tea.KeyPressMsg:
 		switch key := msg.String(); key {
 		case "q", "esc", "ctrl+c":
@@ -109,6 +112,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.activeTab = (m.activeTab + 1) % len(tabs)
 		case "shift+tab":
 			m.activeTab = (m.activeTab - 1 + len(tabs)) % len(tabs)
+		case "w":
+			// Held keys repeat their press, so with release events the
+			// press only sets showWeek and the release clears it.
+			if m.keyReleases {
+				m.showWeek = true
+			} else {
+				m.showWeek = !m.showWeek
+			}
 		default:
 			// "1" jumps to the first tab, "2" to the second, and so on.
 			if n, err := strconv.Atoi(key); err == nil && n >= 1 && n <= len(tabs) {
@@ -131,7 +142,9 @@ func (m model) View() tea.View {
 	}
 	bar := strings.Join(titles, " ")
 	help := fmt.Sprintf("tab/shift+tab switch · 1-%d jump · q quit", len(tabs))
-	return tea.NewView(bar + "\n\n" + tabs[m.activeTab].view(m) + "\n" + help + "\n")
+	v := tea.NewView(bar + "\n\n" + tabs[m.activeTab].view(m) + "\n" + help + "\n")
+	v.KeyboardEnhancements.ReportEventTypes = true
+	return v
 }
 
 // render shows a loading line until r is done, then the error if the fetch
