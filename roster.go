@@ -22,14 +22,18 @@ func viewRoster(m model) string {
 	})
 }
 
-// renderRoster draws one row per entry in lineup slot order, so starters
+// byLineupSlot returns a copy of entries in lineup slot order, so starters
 // come before the bench and IR.
-func renderRoster(entries []espn.RosterEntry) string {
+func byLineupSlot(entries []espn.RosterEntry) []espn.RosterEntry {
 	entries = slices.Clone(entries)
 	slices.SortStableFunc(entries, func(a, b espn.RosterEntry) int { return a.LineupSlotID - b.LineupSlotID })
+	return entries
+}
+
+func renderRoster(entries []espn.RosterEntry) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%-6s %-26s %-4s %s\n", "Slot", "Player", "Team", "Injury")
-	for _, e := range entries {
+	for _, e := range byLineupSlot(entries) {
 		p := e.PlayerPoolEntry.Player
 		injury, ok := espn.InjuryStatuses[p.InjuryStatus]
 		if !ok {
