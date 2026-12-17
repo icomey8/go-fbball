@@ -2,6 +2,7 @@ package espn
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"net/url"
 	"slices"
@@ -94,8 +95,11 @@ func (c *Client) Players(ctx context.Context) (map[int]string, error) {
 
 // PlayerInfo returns the player cards for the given player ids: season
 // totals, season projections, and one stat split per game for the player's
-// last recentGames games.
+// last recentGames games. recentGames must be at least 1.
 func (c *Client) PlayerInfo(ctx context.Context, playerIDs []int, recentGames int) ([]PoolPlayer, error) {
+	if recentGames < 1 {
+		return nil, fmt.Errorf("espn: PlayerInfo: recentGames is %d, must be at least 1", recentGames)
+	}
 	filter := map[string]any{
 		"players": map[string]any{
 			"filterIds": map[string]any{"value": playerIDs},

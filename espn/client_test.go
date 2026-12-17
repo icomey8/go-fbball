@@ -194,6 +194,22 @@ func TestPlayerInfo(t *testing.T) {
 	}
 }
 
+func TestPlayerInfoRejectsFewerThanOneRecentGame(t *testing.T) {
+	requests := 0
+	c := serverClient(t, func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.Write([]byte(`{"players":[]}`))
+	})
+	for _, n := range []int{0, -1} {
+		if _, err := c.PlayerInfo(context.Background(), []int{1}, n); err == nil {
+			t.Errorf("recentGames %d: want an error", n)
+		}
+	}
+	if requests != 0 {
+		t.Errorf("made %d requests, want none", requests)
+	}
+}
+
 func TestRecentActivity(t *testing.T) {
 	activity, err := fixtureClient(t, "recent_activity").RecentActivity(context.Background(), 25)
 	if err != nil {
