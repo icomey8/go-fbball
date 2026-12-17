@@ -36,6 +36,13 @@ func NewClient(creds Credentials, season int) *Client {
 	}
 }
 
+// leaguePath is the path of this client's league, plus suffix, below the season.
+func (c *Client) leaguePath(suffix string) string {
+	return fmt.Sprintf("/segments/0/leagues/%d%s", c.Creds.LeagueID, suffix)
+}
+
+// get fetches path, which is relative to the season, and decodes the JSON
+// response into out.
 func (c *Client) get(ctx context.Context, path string, views []string, query url.Values, filter any, out any) error {
 	q := url.Values{}
 	for k, vs := range query {
@@ -44,8 +51,7 @@ func (c *Client) get(ctx context.Context, path string, views []string, query url
 	for _, v := range views {
 		q.Add("view", v)
 	}
-	u := fmt.Sprintf("%s/seasons/%d/segments/0/leagues/%d%s?%s",
-		c.BaseURL, c.Season, c.Creds.LeagueID, path, q.Encode())
+	u := fmt.Sprintf("%s/seasons/%d%s?%s", c.BaseURL, c.Season, path, q.Encode())
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {

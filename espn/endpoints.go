@@ -11,7 +11,7 @@ import (
 // League returns settings, teams with records and seeds, members, and season status.
 func (c *Client) League(ctx context.Context) (League, error) {
 	var out League
-	err := c.get(ctx, "", []string{"mSettings", "mTeam", "mStatus"}, nil, nil, &out)
+	err := c.get(ctx, c.leaguePath(""), []string{"mSettings", "mTeam", "mStatus"}, nil, nil, &out)
 	return out, err
 }
 
@@ -21,7 +21,7 @@ func (c *Client) Rosters(ctx context.Context, scoringPeriodID int) ([]TeamRoster
 	var out struct {
 		Teams []TeamRoster `json:"teams"`
 	}
-	err := c.get(ctx, "", []string{"mRoster"}, q, nil, &out)
+	err := c.get(ctx, c.leaguePath(""), []string{"mRoster"}, q, nil, &out)
 	return out.Teams, err
 }
 
@@ -30,7 +30,7 @@ func (c *Client) Scoreboard(ctx context.Context, matchupPeriodID int) ([]Matchup
 	var out struct {
 		Schedule []Matchup `json:"schedule"`
 	}
-	err := c.get(ctx, "", []string{"mMatchup", "mMatchupScore"}, nil, matchupPeriodFilter(matchupPeriodID), &out)
+	err := c.get(ctx, c.leaguePath(""), []string{"mMatchup", "mMatchupScore"}, nil, matchupPeriodFilter(matchupPeriodID), &out)
 	return out.Schedule, err
 }
 
@@ -41,7 +41,7 @@ func (c *Client) BoxScores(ctx context.Context, matchupPeriodID, scoringPeriodID
 	var out struct {
 		Schedule []Matchup `json:"schedule"`
 	}
-	err := c.get(ctx, "", []string{"mMatchupScore", "mScoreboard"}, q, matchupPeriodFilter(matchupPeriodID), &out)
+	err := c.get(ctx, c.leaguePath(""), []string{"mMatchupScore", "mScoreboard"}, q, matchupPeriodFilter(matchupPeriodID), &out)
 	return out.Schedule, err
 }
 
@@ -69,7 +69,7 @@ func (c *Client) FreeAgents(ctx context.Context, scoringPeriodID, limit int) ([]
 	var out struct {
 		Players []PoolPlayer `json:"players"`
 	}
-	err := c.get(ctx, "", []string{"kona_player_info"}, q, filter, &out)
+	err := c.get(ctx, c.leaguePath(""), []string{"kona_player_info"}, q, filter, &out)
 	return out.Players, err
 }
 
@@ -89,7 +89,7 @@ func (c *Client) PlayerInfo(ctx context.Context, playerIDs []int, recentGames in
 	var out struct {
 		Players []PoolPlayer `json:"players"`
 	}
-	err := c.get(ctx, "", []string{"kona_playercard"}, nil, filter, &out)
+	err := c.get(ctx, c.leaguePath(""), []string{"kona_playercard"}, nil, filter, &out)
 	return out.Players, err
 }
 
@@ -109,6 +109,6 @@ func (c *Client) RecentActivity(ctx context.Context, size int) ([]Activity, erro
 	var out struct {
 		Topics []Activity `json:"topics"`
 	}
-	err := c.get(ctx, "/communication/", []string{"kona_league_communication"}, nil, filter, &out)
+	err := c.get(ctx, c.leaguePath("/communication/"), []string{"kona_league_communication"}, nil, filter, &out)
 	return out.Topics, err
 }
