@@ -45,6 +45,8 @@ type model struct {
 	matchups    result[[]espn.Matchup]
 	rosters     result[[]espn.TeamRoster]
 	freeAgents  result[[]espn.PoolPlayer]
+	activity    result[[]espn.Activity]
+	players     result[map[int]string]
 	showWeek    bool
 	keyReleases bool
 }
@@ -65,10 +67,16 @@ var tabs = []tab{
 }
 
 func (m model) Init() tea.Cmd {
-	return func() tea.Msg {
-		league, err := m.client.League(context.Background())
-		return result[espn.League]{val: league, err: err, done: true}
-	}
+	return tea.Batch(
+		func() tea.Msg {
+			league, err := m.client.League(context.Background())
+			return result[espn.League]{val: league, err: err, done: true}
+		},
+		func() tea.Msg {
+			players, err := m.client.Players(context.Background())
+			return result[map[int]string]{val: players, err: err, done: true}
+		},
+	)
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -87,8 +95,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return result[[]espn.TeamRoster]{val: rosters, err: err, done: true}
 				},
 				func() tea.Msg {
-					players, err := m.client.FreeAgents(context.Background(), league.ScoringPeriodID, 25)
+					players, err := m.client.FreeAgents(context.Background(), league.ScoringPeriodID, freeAgentRows)
 					return result[[]espn.PoolPlayer]{val: players, err: err, done: true}
+				},
+				func() tea.Msg {
+					// Every activity has at least one leg, so this many fill the section.
+					activity, err := m.client.RecentActivity(context.Background(), activityRows)
+					return result[[]espn.Activity]{val: activity, err: err, done: true}
 				},
 			)
 		}
@@ -98,6 +111,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.rosters = msg
 	case result[[]espn.PoolPlayer]:
 		m.freeAgents = msg
+	case result[[]espn.Activity]:
+		m.activity = msg
+	case result[map[int]string]:
+		m.players = msg
 	case tea.KeyboardEnhancementsMsg:
 		m.keyReleases = msg.SupportsEventTypes()
 	case tea.KeyReleaseMsg:

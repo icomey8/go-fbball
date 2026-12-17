@@ -71,8 +71,8 @@ var InjuryStatuses = map[string]string{
 // message types RecentActivity asks for. ActivityMessage.TeamID says which
 // field holds the team.
 var ActivityTypes = map[int]string{
-	178: "FA ADDED",
-	180: "WAIVER ADDED",
+	178: "ADDED", // from free agents
+	180: "ADDED", // from waivers
 	179: "DROPPED",
 	181: "DROPPED",
 	239: "DROPPED",
