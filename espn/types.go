@@ -198,7 +198,7 @@ type MatchupSide struct {
 	RosterForCurrentScoringPeriod Roster `json:"rosterForCurrentScoringPeriod"`
 }
 
-// Activity is one league transaction (an add, drop, trade, or lineup move).
+// Activity is one league transaction (an add, drop, or trade).
 type Activity struct {
 	ID       string            `json:"id"`
 	Date     int64             `json:"date"` // Unix milliseconds
@@ -206,11 +206,23 @@ type Activity struct {
 }
 
 // ActivityMessage is one leg of an Activity. Which of From/To/For holds the
-// team id depends on MessageTypeID; see ActivityTypes.
+// team id depends on MessageTypeID; TeamID reads the right one.
 type ActivityMessage struct {
 	MessageTypeID int `json:"messageTypeId"` // key into ActivityTypes
 	TargetID      int `json:"targetId"`      // player id
 	From          int `json:"from"`
 	To            int `json:"to"`
 	For           int `json:"for"`
+}
+
+// TeamID is the team that made this leg: the team giving the player up in a
+// trade, the team dropping him for type 239, and otherwise the team he moved to.
+func (m ActivityMessage) TeamID() int {
+	switch m.MessageTypeID {
+	case 244:
+		return m.From
+	case 239:
+		return m.For
+	}
+	return m.To
 }

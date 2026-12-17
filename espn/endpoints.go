@@ -73,6 +73,25 @@ func (c *Client) FreeAgents(ctx context.Context, scoringPeriodID, limit int) ([]
 	return out.Players, err
 }
 
+// Players returns the full name of every active NBA player this season,
+// keyed by player id. The list is not limited to the league.
+func (c *Client) Players(ctx context.Context) (map[int]string, error) {
+	q := url.Values{"scoringPeriodId": {"0"}}
+	filter := map[string]any{"filterActive": map[string]any{"value": true}}
+	var out []struct {
+		ID       int    `json:"id"`
+		FullName string `json:"fullName"`
+	}
+	if err := c.get(ctx, "/players", []string{"players_wl"}, q, filter, &out); err != nil {
+		return nil, err
+	}
+	names := make(map[int]string, len(out))
+	for _, p := range out {
+		names[p.ID] = p.FullName
+	}
+	return names, nil
+}
+
 // PlayerInfo returns the player cards for the given player ids: season
 // totals, season projections, and one stat split per game for the player's
 // last recentGames games.
@@ -93,7 +112,7 @@ func (c *Client) PlayerInfo(ctx context.Context, playerIDs []int, recentGames in
 	return out.Players, err
 }
 
-// RecentActivity returns the latest adds, drops, trades, and lineup moves, newest first.
+// RecentActivity returns the latest adds, drops, and trades, newest first.
 func (c *Client) RecentActivity(ctx context.Context, size int) ([]Activity, error) {
 	filter := map[string]any{
 		"topics": map[string]any{

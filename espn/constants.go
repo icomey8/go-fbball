@@ -67,15 +67,14 @@ var InjuryStatuses = map[string]string{
 	"SUSPENSION": "SUSP",
 }
 
-// ActivityTypes names an ActivityMessage.MessageTypeID. For "TRADED" the
-// team is From; for 239 "DROPPED" it is For; for "MOVED" From and To are
-// lineup slot ids; otherwise the team is To.
+// ActivityTypes names an ActivityMessage.MessageTypeID, and its keys are the
+// message types RecentActivity asks for. ActivityMessage.TeamID says which
+// field holds the team.
 var ActivityTypes = map[int]string{
 	178: "FA ADDED",
 	180: "WAIVER ADDED",
 	179: "DROPPED",
 	181: "DROPPED",
-	188: "MOVED",
 	239: "DROPPED",
 	244: "TRADED",
 }
