@@ -194,6 +194,22 @@ func TestPlayerInfo(t *testing.T) {
 	}
 }
 
+func TestPlayerInfoRejectsFewerThanOneRecentGame(t *testing.T) {
+	requests := 0
+	c := serverClient(t, func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.Write([]byte(`{"players":[]}`))
+	})
+	for _, n := range []int{0, -1} {
+		if _, err := c.PlayerInfo(context.Background(), []int{1}, n); err == nil {
+			t.Errorf("recentGames %d: want an error", n)
+		}
+	}
+	if requests != 0 {
+		t.Errorf("made %d requests, want none", requests)
+	}
+}
+
 func TestRecentActivity(t *testing.T) {
 	activity, err := fixtureClient(t, "recent_activity").RecentActivity(context.Background(), 25)
 	if err != nil {
@@ -204,10 +220,74 @@ func TestRecentActivity(t *testing.T) {
 	}
 	for _, a := range activity {
 		for _, m := range a.Messages {
+			if m.MessageTypeID == 188 {
+				t.Errorf("activity %s: lineup move (MOVED, 188) in recent activity", a.ID)
+			}
 			if _, ok := ActivityTypes[m.MessageTypeID]; !ok {
 				t.Errorf("activity %s: unrequested message type %d", a.ID, m.MessageTypeID)
 			}
 		}
+	}
+}
+
+func TestActivityMessageTeamID(t *testing.T) {
+	tests := []struct {
+		name string
+		msg  ActivityMessage
+		want int
+	}{
+		{"free agent added", ActivityMessage{MessageTypeID: 178, To: 3}, 3},
+		{"waiver added", ActivityMessage{MessageTypeID: 180, To: 3}, 3},
+		{"dropped", ActivityMessage{MessageTypeID: 179, To: 11}, 11},
+		{"dropped from waivers", ActivityMessage{MessageTypeID: 181, To: 11}, 11},
+		{"dropped for room", ActivityMessage{MessageTypeID: 239, From: 12, To: -1, For: 4}, 4},
+		{"traded", ActivityMessage{MessageTypeID: 244, From: 4, To: 7}, 4},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.msg.TeamID(); got != tt.want {
+				t.Errorf("TeamID() = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPlayers(t *testing.T) {
+	names, err := fixtureClient(t, "players").Players(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(names) <= 1000 {
+		t.Errorf("got %d players, want more than 1000", len(names))
+	}
+	for id, name := range names {
+		if name == "" {
+			t.Errorf("player %d has no name", id)
+		}
+	}
+}
+
+func TestPlayersAsksForEveryActivePlayerInTheSeason(t *testing.T) {
+	var got *http.Request
+	c := serverClient(t, func(w http.ResponseWriter, r *http.Request) {
+		got = r
+		w.Write([]byte(`[{"id":7,"fullName":"Some Player"}]`))
+	})
+	names, err := c.Players(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names[7] != "Some Player" {
+		t.Errorf("names = %v, want 7: Some Player", names)
+	}
+	if want := "/seasons/2027/players"; got.URL.Path != want {
+		t.Errorf("path = %s, want %s", got.URL.Path, want)
+	}
+	if v := got.URL.Query(); v.Get("view") != "players_wl" || v.Get("scoringPeriodId") != "0" {
+		t.Errorf("query = %s", got.URL.RawQuery)
+	}
+	if f := got.Header.Get("X-Fantasy-Filter"); f != `{"filterActive":{"value":true}}` {
+		t.Errorf("X-Fantasy-Filter = %s, want only active players", f)
 	}
 }
 

@@ -82,6 +82,9 @@ func main() {
 
 	_, err = client.RecentActivity(ctx, 25)
 	save("recent_activity", err)
+
+	_, err = client.Players(ctx)
+	save("players", err)
 }
 
 type recorder struct {
