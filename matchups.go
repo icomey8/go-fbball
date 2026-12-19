@@ -34,10 +34,10 @@ func renderMatchups(matchups []espn.Matchup, teams []espn.Team, myID int) string
 			marker = ">"
 		}
 		if away == nil {
-			fmt.Fprintf(&b, "%s %-26s %6.1f\n", marker, name(home.TeamID), home.TotalPointsLive)
+			fmt.Fprintf(&b, "%s %-30s %6.1f\n", marker, name(home.TeamID), home.TotalPointsLive)
 			continue
 		}
-		fmt.Fprintf(&b, "%s %-26s %6.1f - %-6.1f %s\n",
+		fmt.Fprintf(&b, "%s %-30s %6.1f - %-6.1f %s\n",
 			marker, name(home.TeamID), home.TotalPointsLive, away.TotalPointsLive, name(away.TeamID))
 	}
 	return b.String()

@@ -111,17 +111,18 @@ func statusStyle(status string) lipgloss.Style {
 	return red
 }
 
+// The box is three borders, two margins per panel, and the two panels.
 const (
-	leftWidth  = 44
-	rightWidth = 45
 	margin     = "  "
+	leftWidth  = (appWidth - 3 - 4*len(margin)) / 2
+	rightWidth = appWidth - 3 - 4*len(margin) - leftWidth
 
 	slotCellWidth   = 3
 	slotGap         = "  "
-	lineupNameWidth = 20
-	statusWidth     = 5
-	numberWidth     = 7
-	panelNameWidth  = 16
+	statusWidth     = 6
+	numberWidth     = 8
+	lineupNameWidth = leftWidth - slotCellWidth - len(slotGap) - statusWidth - 2*numberWidth
+	panelNameWidth  = 20
 )
 
 func renderRoster(rows []rosterRow, badges bool) string {
@@ -186,7 +187,7 @@ func tonightLines(rows []rosterRow) []string {
 }
 
 const (
-	meterWidth  = 14
+	meterWidth  = 20
 	meterFullAt = 1.5
 )
 
@@ -223,7 +224,7 @@ func hotColdLines(rows []rosterRow) []string {
 		if diff < 0 {
 			arrow = red.Render("▼")
 		}
-		lines = append(lines, fmt.Sprintf("%s %-*s %+7.1f  %s  L7 %s",
+		lines = append(lines, fmt.Sprintf("%s %-*s %+8.1f   %s   L7 %s",
 			arrow, panelNameWidth, shorten(r.name, panelNameWidth), diff, sparkline(r.avg, r.l30, r.l15, r.l7), oneDecimal(r.l7)))
 	}
 	return lines

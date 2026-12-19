@@ -116,10 +116,11 @@ func lineupCells(s espn.MatchupSide, week bool) []string {
 }
 
 func lineupCell(player, pts string) string {
-	return fmt.Sprintf("%-*.*s %6s", nameWidth, nameWidth, player, pts)
+	return fmt.Sprintf("%-*.*s %*s", nameWidth, nameWidth, player, pointsWidth, pts)
 }
 
 const (
-	slotWidth = len("SG/SF")
-	nameWidth = 26
+	slotWidth   = len("SG/SF")
+	pointsWidth = 7
+	nameWidth   = 28
 )

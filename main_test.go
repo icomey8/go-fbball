@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -100,17 +101,74 @@ func openTab(m tea.Model, title string) tea.Model {
 	panic("no tab titled " + title)
 }
 
+// highlighted is the text of the header drawn on the orange #F5873B
+// background, which marks the active tab.
+func highlighted(m tea.Model) string {
+	header, _, _ := strings.Cut(m.View().Content, "\n")
+	match := regexp.MustCompile(`\x1b\[[0-9;]*48;2;245;135;59m([^\x1b]*)`).FindStringSubmatch(header)
+	if match == nil {
+		return ""
+	}
+	return words(match[1])
+}
+
+func headerAndFooter(m tea.Model) (header, footer string) {
+	lines := strings.Split(strings.TrimSuffix(view(m), "\n"), "\n")
+	return lines[0], lines[len(lines)-1]
+}
+
 func TestTabBarOrderOpensOnMyMatchup(t *testing.T) {
 	var m tea.Model = newTestModel()
-	bar := strings.Fields(strings.SplitN(view(m), "\n", 2)[0])
-	if got, want := strings.Join(bar, " "), "My Matchup My Roster Free Agents Matchups Standings"; got != want {
+	header, footer := headerAndFooter(m)
+	if got, want := strings.Join(strings.Fields(header), " "), "1 My Matchup 2 My Roster 3 Free Agents 4 Matchups 5 Standings"; got != want {
 		t.Errorf("tab bar = %q, want %q", got, want)
+	}
+	if got, want := strings.Join(strings.Fields(footer), " "), "tab next 1-5 jump q quit"; got != want {
+		t.Errorf("footer = %q, want %q", got, want)
+	}
+	if got := highlighted(m); got != "1 My Matchup" {
+		t.Errorf("highlighted tab = %q, want My Matchup", got)
+	}
+	if got := highlighted(press(m, tabKey)); got != "2 My Roster" {
+		t.Errorf("after tab, highlighted tab = %q, want My Roster", got)
 	}
 
 	m, _ = m.Update(result[espn.League]{done: true, val: espn.League{Teams: []espn.Team{team(myTeam, 1, "My Team", "{ME}")}}})
 	m, _ = m.Update(result[[]espn.Matchup]{done: true, val: []espn.Matchup{{Home: side(myTeam, 1)}}})
 	if got := view(m); !strings.Contains(got, "Bye this week") {
 		t.Errorf("with no key pressed, view = %q, want the My Matchup tab", got)
+	}
+}
+
+func TestHeaderShowsLeagueAndWeekOnceLoadedIfTheyFit(t *testing.T) {
+	league := func(name string) espn.League {
+		l := espn.League{ScoringPeriodID: 58, Settings: espn.Settings{Name: name}}
+		l.Status.CurrentMatchupPeriod = 9
+		return l
+	}
+	for _, tc := range []struct {
+		name string
+		msg  result[espn.League]
+		want bool
+	}{
+		{"loading", result[espn.League]{}, false},
+		{"load failed", result[espn.League]{done: true, err: espn.ErrUnauthorized}, false},
+		{"loaded", result[espn.League]{done: true, val: league("Coom League")}, true},
+		{"loaded, no room", result[espn.League]{done: true, val: league("The Extremely Long League Name")}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, _ := newTestModel().Update(tc.msg)
+			header, _ := headerAndFooter(m)
+			switch {
+			case tc.want && !strings.HasSuffix(header, " Coom League  Week 9 · Day 58 "):
+				t.Errorf("header = %q, want the league and week at the end", header)
+			case !tc.want && !strings.HasSuffix(strings.TrimRight(header, " "), " Standings"):
+				t.Errorf("header = %q, want nothing after the tabs", header)
+			}
+			if w := ansi.StringWidth(header); w > appWidth || (tc.want && w != appWidth) {
+				t.Errorf("header is %d cells, want the league and week flush with the %d-cell page edge", w, appWidth)
+			}
+		})
 	}
 }
 
@@ -410,8 +468,8 @@ func checkFits(t *testing.T, page string, maxLines int) {
 		t.Errorf("page is %d lines, want at most %d:\n%s", len(lines), maxLines, ansi.Strip(page))
 	}
 	for _, line := range lines {
-		if w := ansi.StringWidth(line); w > 100 {
-			t.Errorf("line is %d cells, want at most 100: %q", w, ansi.Strip(line))
+		if w := ansi.StringWidth(line); w > appWidth {
+			t.Errorf("line is %d cells, want at most %d: %q", w, appWidth, ansi.Strip(line))
 		}
 	}
 }
@@ -648,7 +706,7 @@ func activityLines(got string) []string {
 	}
 	var lines []string
 	for _, line := range strings.Split(section, "\n") {
-		if strings.Contains(line, "tab/shift+tab") {
+		if strings.Contains(line, "quit") {
 			break
 		}
 		if line = words(line); line != "" {
@@ -781,9 +839,9 @@ func awayMatchups() []espn.Matchup {
 	away := scoredToday(lineupSide(myTeam, 843, []espn.RosterEntry{
 		entry(12, "My Bench Guy", "ACTIVE"),
 		entry(0, "My Point Guy", "ACTIVE"),
-		entry(4, "My Center With A Very Long Name", "ACTIVE"),
-	}, map[string]float64{"My Point Guy": 301.5, "My Center With A Very Long Name": 120}),
-		42.5, map[string]float64{"My Point Guy": 12.5, "My Center With A Very Long Name": 30, "My Bench Guy": 4})
+		entry(4, longCenter, "ACTIVE"),
+	}, map[string]float64{"My Point Guy": 301.5, longCenter: 120}),
+		42.5, map[string]float64{"My Point Guy": 12.5, longCenter: 30, "My Bench Guy": 4})
 	home := scoredToday(lineupSide(1, 812.5, []espn.RosterEntry{
 		entry(1, "Their Shooting Guy", "ACTIVE"),
 		entry(0, "Their Point Guy", "ACTIVE"),
@@ -806,7 +864,7 @@ func scoreHeader(t *testing.T, got string) []string {
 
 func checkScores(t *testing.T, got, mode string, header []string, rows [][2]string) {
 	t.Helper()
-	if line := lineWith(got, " · "); !strings.HasPrefix(line, mode+" · ") {
+	if line := lineWith(got, "Player points"); !strings.HasPrefix(line, mode+" · ") {
 		t.Errorf("mode line = %q, want it to start with %q:\n%s", line, mode, got)
 	}
 	for i, line := range scoreHeader(t, got) {
@@ -827,15 +885,18 @@ func checkScores(t *testing.T, got, mode string, header []string, rows [][2]stri
 	}
 }
 
+// longCenter is too long for the name column, so the lineup cuts it.
+const longCenter = "My Center With A Very Long Name That Runs Past Every Column"
+
 var (
 	todayRows = [][2]string{
 		{"PG My Point Guy 12.5", "PG Their Point Guy 20.0"},
-		{"C My Center With A Very Long 30.0", "SG Their Shooting Guy 7.5"},
+		{words(fmt.Sprintf("C %.*s 30.0", nameWidth, longCenter)), "SG Their Shooting Guy 7.5"},
 		{"BE My Bench Guy 4.0", ""},
 	}
 	weekRows = [][2]string{
 		{"PG My Point Guy 301.5", "PG Their Point Guy 200.0"},
-		{"C My Center With A Very Long 120.0", "SG Their Shooting Guy 99.5"},
+		{words(fmt.Sprintf("C %.*s 120.0", nameWidth, longCenter)), "SG Their Shooting Guy 99.5"},
 		{"BE My Bench Guy -", ""},
 	}
 	awayHeader    = []string{"My Team vs Their Team", "Week 843.0 - 812.5", "Today 42.5 - 27.5"}
@@ -861,8 +922,8 @@ func TestMyMatchupShowsTodayWithMyTeamOnTheLeftWhenAway(t *testing.T) {
 		t.Errorf("a matchup I am not in is showing:\n%s", got)
 	}
 	for _, line := range strings.Split(got, "\n") {
-		if n := len([]rune(line)); n > 100 {
-			t.Errorf("line is %d columns, want at most 100: %q", n, line)
+		if n := len([]rune(line)); n > appWidth {
+			t.Errorf("line is %d columns, want at most %d: %q", n, appWidth, line)
 		}
 	}
 }

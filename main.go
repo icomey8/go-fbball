@@ -68,6 +68,10 @@ var tabs = []tab{
 	{"Standings", viewStandings},
 }
 
+type keyHint struct{ key, desc string }
+
+var keyHints = []keyHint{{"tab", "next"}, {"1-" + strconv.Itoa(len(tabs)), "jump"}, {"q", "quit"}}
+
 func (m model) Init() tea.Cmd {
 	return tea.Batch(
 		tea.Raw(kittyQuery),
@@ -155,19 +159,46 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-var activeTabStyle = lipgloss.NewStyle().Reverse(true)
+var (
+	orange = lipgloss.Color("#F5873B")
+	dim    = lipgloss.Color("#6C7086")
+
+	activeTabStyle = lipgloss.NewStyle().Background(orange).Foreground(lipgloss.Color("#1E1E2E")).Bold(true)
+	tabNumberStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#45475A"))
+	tabTitleStyle  = lipgloss.NewStyle().Foreground(dim)
+	leagueChip     = lipgloss.NewStyle().Background(lipgloss.Color("#313244")).Foreground(lipgloss.Color("#E6E6E6"))
+	keyChip        = lipgloss.NewStyle().Background(lipgloss.Color("#313244")).Foreground(orange).Bold(true)
+	dimChip        = lipgloss.NewStyle().Background(lipgloss.Color("#232634")).Foreground(dim)
+)
+
+// appWidth is the width of the widest page, the My Roster box.
+const appWidth = 120
 
 func (m model) View() tea.View {
-	titles := make([]string, len(tabs))
+	pills := make([]string, len(tabs))
 	for i, t := range tabs {
-		titles[i] = " " + t.title + " "
+		n := strconv.Itoa(i + 1)
 		if i == m.activeTab {
-			titles[i] = activeTabStyle.Render(titles[i])
+			pills[i] = activeTabStyle.Render("  " + n + "  " + t.title + "  ")
+		} else {
+			pills[i] = tabNumberStyle.Render("  "+n) + tabTitleStyle.Render("  "+t.title+"  ")
 		}
 	}
-	bar := strings.Join(titles, " ")
-	help := fmt.Sprintf("tab/shift+tab switch · 1-%d jump · q quit", len(tabs))
-	v := tea.NewView(bar + "\n\n" + tabs[m.activeTab].view(m) + "\n" + help + "\n")
+	header := strings.Join(pills, "")
+	if m.league.done && m.league.err == nil {
+		l := m.league.val
+		right := leagueChip.Render(" "+l.Settings.Name+" ") +
+			dimChip.Render(fmt.Sprintf(" Week %d · Day %d ", l.Status.CurrentMatchupPeriod, l.ScoringPeriodID))
+		if gap := appWidth - lipgloss.Width(header) - lipgloss.Width(right); gap >= 1 {
+			header += strings.Repeat(" ", gap) + right
+		}
+	}
+	chips := make([]string, len(keyHints))
+	for i, h := range keyHints {
+		chips[i] = keyChip.Render(" "+h.key+" ") + dimChip.Render(" "+h.desc+" ")
+	}
+	footer := strings.Join(chips, " ")
+	v := tea.NewView(header + "\n\n" + tabs[m.activeTab].view(m) + "\n" + footer + "\n")
 	v.KeyboardEnhancements.ReportEventTypes = true
 	return v
 }
