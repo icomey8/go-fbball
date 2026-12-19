@@ -79,8 +79,8 @@ func rosterRows(entries []espn.RosterEntry, season, today int) []rosterRow {
 	return rows
 }
 
-// injuredStarter is a hurt player in the starting lineup, the problem the
-// alert line warns about.
+// injuredStarter is a hurt player in the starting lineup. The lineup shows
+// his name in bold red.
 func (r rosterRow) injuredStarter() bool {
 	return r.section == starters && r.status != ""
 }
@@ -135,22 +135,7 @@ const (
 // renderRoster draws the page. badges is true when the terminal shows Kitty
 // graphics, so the lineup draws slot badges instead of text.
 func renderRoster(rows []rosterRow, badges bool) string {
-	return alertLine(rows) + "\n\n" + box(lineupLines(rows, badges), tonightLines(rows), hotColdLines(rows))
-}
-
-// alertLine names every injured starter, or says the lineup is healthy.
-func alertLine(rows []rosterRow) string {
-	var alerts []string
-	for _, r := range rows {
-		if r.injuredStarter() {
-			who := bold.Render(fmt.Sprintf("%s (%s)", shorten(r.name, 16), r.slot))
-			alerts = append(alerts, who+faint.Render(" is ")+statusStyle(r.status).Bold(true).Render(r.status))
-		}
-	}
-	if len(alerts) == 0 {
-		return green.Render("✓") + " " + faint.Render("Every starter is healthy")
-	}
-	return red.Render("▎⚠") + " " + strings.Join(alerts, faint.Render(" · "))
+	return box(lineupLines(rows, badges), tonightLines(rows), hotColdLines(rows))
 }
 
 // lineupLines is the left column: a header, then one line per player, with a
@@ -195,8 +180,7 @@ func slotCell(slot string, badges bool) string {
 
 // tonightLines is the top of the right column: each starter playing today,
 // with a meter of his points against his season average, then the total.
-// An OUT starter's game shows 0 points, and the alert already names him, so
-// he is left out.
+// An OUT starter's game always shows 0 points, so he is left out.
 func tonightLines(rows []rosterRow) []string {
 	var lines []string
 	var total float64

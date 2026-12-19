@@ -434,29 +434,11 @@ func checkFits(t *testing.T, page string, maxLines int) {
 	}
 }
 
-func TestRosterAlertNamesInjuredStartersOnly(t *testing.T) {
-	got := rosterTab(t, myRoster(
-		rostered(0, "Healthy Guy", "ACTIVE"),
-		rostered(1, "Sore Starter", "DAY_TO_DAY"),
-		rostered(4, "Out Starter", "OUT"),
-		rostered(12, "Sore Sub", "DAY_TO_DAY"),
-		rostered(13, "Hurt Guy", "OUT"),
-	))
-	alert := lineWith(got, "⚠")
-	for _, want := range []string{"Sore Starter (SG) is DTD", "Out Starter (C) is OUT"} {
-		if !strings.Contains(alert, want) {
-			t.Errorf("alert %q should say %q", alert, want)
-		}
-	}
-	for _, name := range []string{"Healthy Guy", "Sore Sub", "Hurt Guy"} {
-		if strings.Contains(alert, name) {
-			t.Errorf("alert %q should not name %s", alert, name)
-		}
-	}
-
-	got = rosterTab(t, myRoster(rostered(0, "Healthy Guy", "ACTIVE"), rostered(12, "Sore Sub", "DAY_TO_DAY")))
-	if !strings.Contains(got, "✓ Every starter is healthy") || strings.Contains(got, "⚠") {
-		t.Errorf("with only a hurt bench player, want the healthy line:\n%s", got)
+func TestRosterOpensOnTheLineupBox(t *testing.T) {
+	got := rosterTab(t, myRoster(rostered(1, "Sore Starter", "DAY_TO_DAY")))
+	lines := strings.Split(got, "\n")
+	if len(lines) < 3 || !strings.HasPrefix(lines[2], "╭─ Lineup") {
+		t.Errorf("want the box right under the tab bar, with no alert line:\n%s", got)
 	}
 }
 
