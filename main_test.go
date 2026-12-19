@@ -1,7 +1,14 @@
 package main
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -192,7 +199,7 @@ func TestMatchupsShowEveryMatchupAndMarkMine(t *testing.T) {
 		if !strings.Contains(row, home) || !strings.Contains(row, away) {
 			t.Errorf("row %d = %q, want %s and %s", i, row, home, away)
 		}
-		if score := fmt.Sprintf("%.1f - %.1f", 100+float64(i)+0.5, float64(i)+0.25); !strings.Contains(strings.Join(strings.Fields(row), " "), score) {
+		if score := fmt.Sprintf("%.1f - %.1f", 100+float64(i)+0.5, float64(i)+0.25); !strings.Contains(words(row), score) {
 			t.Errorf("row %d = %q, want score %q", i, row, score)
 		}
 		if mine := strings.HasPrefix(row, ">"); mine != strings.Contains(row, "Foxtrot") {
@@ -226,26 +233,39 @@ func TestMatchupsShowLeagueLoadError(t *testing.T) {
 	}
 }
 
-func entry(slot int, name string, proTeam int, injury string) espn.RosterEntry {
+func entry(slot int, name, injury string) espn.RosterEntry {
 	e := espn.RosterEntry{LineupSlotID: slot}
-	e.PlayerPoolEntry.Player = espn.Player{FullName: name, ProTeamID: proTeam, InjuryStatus: injury}
+	e.PlayerPoolEntry.Player = espn.Player{FullName: name, InjuryStatus: injury}
 	return e
 }
 
 const myTeam = 4
 
-func rosterTab(t *testing.T, rosters ...espn.TeamRoster) string {
-	t.Helper()
-	m, cmd := newTestModel().Update(result[espn.League]{done: true, val: espn.League{Teams: []espn.Team{
+const rosterDay = 60
+
+func rosterLeague() espn.League {
+	return espn.League{SeasonID: 2027, ScoringPeriodID: rosterDay, Teams: []espn.Team{
 		team(1, 1, "Their Team", "{THEM}"),
 		team(myTeam, 2, "My Team", "{ME}"),
-	}}})
+	}}
+}
+
+func rosterPage(t *testing.T, league espn.League, rosters ...espn.TeamRoster) tea.Model {
+	t.Helper()
+	m, cmd := newTestModel().Update(result[espn.League]{done: true, val: league})
 	if cmd == nil {
 		t.Fatal("league arrived but no roster fetch started")
 	}
 	m, _ = m.Update(result[[]espn.TeamRoster]{done: true, val: rosters})
-	return view(openTab(m, "My Roster"))
+	return openTab(m, "My Roster")
 }
+
+func rosterTab(t *testing.T, rosters ...espn.TeamRoster) string {
+	t.Helper()
+	return view(rosterPage(t, rosterLeague(), rosters...))
+}
+
+func words(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 func myRoster(entries ...espn.RosterEntry) espn.TeamRoster {
 	r := espn.TeamRoster{TeamID: myTeam}
@@ -253,67 +273,276 @@ func myRoster(entries ...espn.RosterEntry) espn.TeamRoster {
 	return r
 }
 
-func TestRosterListsStartersThenBenchThenIR(t *testing.T) {
+func rostered(slot int, name, injury string, splits ...espn.StatSplit) espn.RosterEntry {
+	e := entry(slot, name, injury)
+	e.PlayerPoolEntry.Player.Stats = splits
+	return e
+}
+
+func game(day int, pts float64) espn.StatSplit {
+	return espn.StatSplit{ID: espn.SplitGame + strconv.Itoa(day), ScoringPeriodID: day, AppliedTotal: pts}
+}
+
+func boxColumn(page string, col int) []string {
+	var cells []string
+	for _, line := range strings.Split(page, "\n") {
+		fields := strings.FieldsFunc(line, func(r rune) bool { return r == '│' || r == '├' || r == '┤' })
+		if len(fields) == 2 && strings.HasPrefix(line, "│") {
+			cells = append(cells, strings.TrimSpace(fields[col]))
+		}
+	}
+	return cells
+}
+
+func hotColdNames(page string) []string {
+	var names []string
+	inPanel := false
+	for _, cell := range boxColumn(page, 1) {
+		if strings.HasPrefix(cell, "─ Hot / cold") {
+			inPanel = true
+			continue
+		}
+		if inPanel && cell != "" {
+			fields := strings.Fields(cell)
+			names = append(names, strings.Join(fields[1:3], " "))
+		}
+	}
+	return names
+}
+
+func TestRosterRowFields(t *testing.T) {
+	rows := rosterRows([]espn.RosterEntry{
+		rostered(13, "Hurt Guy", "OUT"),
+		rostered(12, "Bench Guy", "ACTIVE", split("002027", 20), game(rosterDay-1, 50)),
+		rostered(11, "Util Guy", "DAY_TO_DAY",
+			split("002026", 12), split("002027", 31.5), split("102027", 40),
+			split("012027", 40.5), split("022027", 35), split("032027", 33),
+			game(rosterDay-1, 50), game(rosterDay, 22)),
+	}, 2027, rosterDay)
+	want := []rosterRow{
+		{slot: "UT", section: starters, name: "Util Guy", status: "DTD",
+			avg: 31.5, hasAvg: true, today: 22, playing: true,
+			l7: 40.5, l15: 35, l30: 33, hasL7: true},
+		{slot: "BE", section: bench, name: "Bench Guy", avg: 20, hasAvg: true},
+		{slot: "IR", section: ir, name: "Hurt Guy", status: "OUT", out: true},
+	}
+	if !slices.Equal(rows, want) {
+		t.Errorf("rows =\n%+v\nwant\n%+v", rows, want)
+	}
+}
+
+func readRosterFixture(t *testing.T) (entries []espn.RosterEntry, season, day int) {
+	t.Helper()
+	body, err := os.ReadFile(filepath.Join("testdata", "fixtures", "rosters.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		t.Skip("no rosters fixture: run `go run ./cmd/fetchfixtures` first")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		SeasonID        int               `json:"seasonId"`
+		ScoringPeriodID int               `json:"scoringPeriodId"`
+		Teams           []espn.TeamRoster `json:"teams"`
+	}
+	if err := json.Unmarshal(body, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	for _, team := range fixture.Teams {
+		if team.TeamID == myTeam {
+			return team.Roster.Entries, fixture.SeasonID, fixture.ScoringPeriodID
+		}
+	}
+	t.Fatalf("no team %d in the rosters fixture", myTeam)
+	return nil, 0, 0
+}
+
+func TestRosterRowsFromLiveFixture(t *testing.T) {
+	entries, season, day := readRosterFixture(t)
+	rows := rosterRows(entries, season, day)
+	if len(rows) != len(entries) {
+		t.Fatalf("%d rows from %d entries", len(rows), len(entries))
+	}
+	var withLastN, playing int
+	for i, r := range rows {
+		if i > 0 && r.section < rows[i-1].section {
+			t.Errorf("%s comes after %s, want starters, then bench, then IR", r.name, rows[i-1].name)
+		}
+		if r.hasL7 && r.l7 > 0 && r.l15 > 0 && r.l30 > 0 {
+			withLastN++
+		}
+		if r.playing {
+			playing++
+		}
+	}
+	if withLastN == 0 {
+		t.Error("no player has last 7, 15, and 30 day averages; is the fixture stale?")
+	}
+	if playing == 0 {
+		t.Errorf("nobody has a game split for day %d", day)
+	}
+}
+
+func TestRosterFitsTheWindow(t *testing.T) {
+	entries, season, day := readRosterFixture(t)
+	league := rosterLeague()
+	league.SeasonID, league.ScoringPeriodID = season, day
+	checkFits(t, rosterPage(t, league, myRoster(entries...)).View().Content, 28)
+}
+
+func TestRosterFitsTheWindowWithEveryStarterPlaying(t *testing.T) {
+	var entries []espn.RosterEntry
+	for i, slot := range []int{0, 1, 2, 3, 4, 5, 6, 11, 11, 11} {
+		entries = append(entries, rostered(slot, fmt.Sprintf("Starter %d", i), "ACTIVE",
+			split("002027", 30), split("012027", 30+float64(i)), game(rosterDay, 25)))
+	}
+	for _, name := range []string{"Bench A", "Bench B", "Bench C"} {
+		entries = append(entries, rostered(12, name, "ACTIVE", split("002027", 20), split("012027", 25)))
+	}
+	entries = append(entries, rostered(13, "Hurt A", "OUT"), rostered(13, "Hurt B", "OUT"))
+	checkFits(t, rosterPage(t, rosterLeague(), myRoster(entries...)).View().Content, 30)
+}
+
+func checkFits(t *testing.T, page string, maxLines int) {
+	t.Helper()
+	lines := strings.Split(strings.TrimSuffix(page, "\n"), "\n")
+	if len(lines) > maxLines {
+		t.Errorf("page is %d lines, want at most %d:\n%s", len(lines), maxLines, ansi.Strip(page))
+	}
+	for _, line := range lines {
+		if w := ansi.StringWidth(line); w > 100 {
+			t.Errorf("line is %d cells, want at most 100: %q", w, ansi.Strip(line))
+		}
+	}
+}
+
+func TestRosterOpensOnTheLineupBox(t *testing.T) {
+	got := rosterTab(t, myRoster(rostered(1, "Sore Starter", "DAY_TO_DAY")))
+	lines := strings.Split(got, "\n")
+	if len(lines) < 3 || !strings.HasPrefix(lines[2], "╭─ Lineup") {
+		t.Errorf("want the box right under the tab bar, with no alert line:\n%s", got)
+	}
+}
+
+func TestRosterLineupShowsSectionsAvgAndToday(t *testing.T) {
 	got := rosterTab(t, myRoster(
-		entry(13, "Hurt Guy", 2, "OUT"),
-		entry(12, "Bench Guy", 13, "ACTIVE"),
-		entry(4, "Center Guy", 9, "ACTIVE"),
-		entry(0, "Point Guy", 18, "ACTIVE"),
+		rostered(13, "Hurt Guy", "OUT", split("002027", 43.2), game(rosterDay, 0)),
+		rostered(12, "Bench Guy", "ACTIVE", split("002027", 28.3), game(rosterDay-1, 30)),
+		rostered(4, "Rookie Guy", "ACTIVE", game(rosterDay, 12)),
+		rostered(0, "Point Guy", "ACTIVE", split("002026", 20), split("002027", 35.6), game(rosterDay, 17.5)),
 	))
-	order := []string{"Point Guy", "Center Guy", "Bench Guy", "Hurt Guy"}
-	for i := 1; i < len(order); i++ {
-		prev, cur := strings.Index(got, order[i-1]), strings.Index(got, order[i])
-		if prev < 0 || cur < 0 || prev > cur {
-			t.Fatalf("want %v in that order:\n%s", order, got)
+	var lineup []string
+	for _, cell := range boxColumn(got, 0) {
+		lineup = append(lineup, words(strings.ReplaceAll(cell, "┄", "")))
+	}
+	for len(lineup) > 0 && lineup[0] == "" {
+		lineup = lineup[1:]
+	}
+	for len(lineup) > 0 && lineup[len(lineup)-1] == "" {
+		lineup = lineup[:len(lineup)-1]
+	}
+	want := []string{
+		"Avg Today",
+		"PG Point Guy 35.6 17.5",
+		"C Rookie Guy - 12",
+		"",
+		"Bench",
+		"BE Bench Guy 28.3 -",
+		"",
+		"Injured reserve",
+		"IR Hurt Guy OUT 43.2 0",
+	}
+	if !slices.Equal(lineup, want) {
+		t.Errorf("lineup =\n%s\nwant\n%s", strings.Join(lineup, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestRosterTonightListsPlayingStartersAndSums(t *testing.T) {
+	got := rosterTab(t, myRoster(
+		rostered(0, "Steady Guy", "ACTIVE", split("002027", 25), game(rosterDay, 20)),
+		rostered(1, "Big Night", "ACTIVE", split("002027", 20), game(rosterDay, 30)),
+		rostered(2, "Played Yesterday", "ACTIVE", split("002027", 30), game(rosterDay-1, 40)),
+		rostered(3, "Out Starter", "OUT", split("002027", 30), game(rosterDay, 0)),
+		rostered(12, "Bench Scorer", "ACTIVE", split("002027", 30), game(rosterDay, 40)),
+	))
+	var tonight []string
+	for _, cell := range boxColumn(got, 1) {
+		if strings.HasPrefix(cell, "─ Hot / cold") {
+			break
+		}
+		if cell != "" {
+			tonight = append(tonight, words(strings.ReplaceAll(cell, "━", "")))
 		}
 	}
-	for name, want := range map[string]string{"Point Guy": "PG", "Center Guy": "C", "Bench Guy": "BE", "Hurt Guy": "IR"} {
-		if row := lineWith(got, name); !strings.HasPrefix(row, want+" ") {
-			t.Errorf("row %q should start with slot %q", row, want)
+	want := []string{"Steady Guy 20 80%", "Big Night 30 150%", "Starters tonight 50 meter: pts vs avg"}
+	if !slices.Equal(tonight, want) {
+		t.Errorf("tonight =\n%s\nwant\n%s", strings.Join(tonight, "\n"), strings.Join(want, "\n"))
+	}
+
+	got = rosterTab(t, myRoster(rostered(0, "Played Yesterday", "ACTIVE", game(rosterDay-1, 40))))
+	if !slices.Contains(boxColumn(got, 1), "No starters playing yet") {
+		t.Errorf("with no game today, want the no starters line:\n%s", got)
+	}
+}
+
+func TestRosterHotColdOrdersByLast7MinusSeason(t *testing.T) {
+	player := func(slot int, name string, season, last7 float64) espn.RosterEntry {
+		return rostered(slot, name, "ACTIVE", split("002027", season), split("012027", last7))
+	}
+	got := rosterTab(t, myRoster(
+		player(0, "Up Two", 30, 32),
+		player(1, "Up Ten", 30, 40),
+		player(2, "Down Ten", 30, 20),
+		player(3, "Up Five", 30, 35),
+		player(4, "Flat", 30, 30),
+		player(5, "Down Two", 30, 28),
+		player(6, "Down One", 30, 29),
+		player(12, "Down Five", 30, 25),
+		player(13, "IR Way Up", 30, 60),
+		rostered(11, "No Recent", "ACTIVE", split("002027", 30), espn.StatSplit{ID: "012027"}),
+	))
+	want := []string{"Up Ten", "Up Five", "Up Two", "Down Two", "Down Five", "Down Ten"}
+	if names := hotColdNames(got); !slices.Equal(names, want) {
+		t.Errorf("hot / cold = %v, want %v", names, want)
+	}
+	right := strings.Join(boxColumn(got, 1), "\n")
+	for name, want := range map[string]string{"Up Ten": "▲ Up Ten +10.0", "Down Ten": "▼ Down Ten -10.0"} {
+		if row := words(lineWith(right, name)); !strings.HasPrefix(row, want) {
+			t.Errorf("row %q should start with %q", row, want)
 		}
 	}
-	if row := lineWith(got, "Bench Guy"); !strings.Contains(row, "LAL") {
-		t.Errorf("row %q is missing the pro team LAL", row)
+	if row := lineWith(right, "Down Ten"); !strings.HasSuffix(row, "L7 20.0") {
+		t.Errorf("row %q should end with L7 20.0", row)
 	}
 }
 
 func TestRosterColorsSlotsByPositionGroup(t *testing.T) {
-	m, _ := newTestModel().Update(result[espn.League]{done: true, val: espn.League{Teams: []espn.Team{team(myTeam, 1, "My Team", "{ME}")}}})
-	m, _ = m.Update(result[[]espn.TeamRoster]{done: true, val: []espn.TeamRoster{myRoster(
-		entry(0, "Point Guy", 1, "ACTIVE"),
-		entry(5, "Combo Guard", 1, "ACTIVE"),
-		entry(4, "Center Guy", 1, "ACTIVE"),
-	)}})
-	raw := openTab(m, "My Roster").View().Content
-	slotStyle := func(name string) string {
+	raw := rosterPage(t, rosterLeague(), myRoster(
+		rostered(0, "Point Guy", "ACTIVE"),
+		rostered(5, "Combo Guard", "ACTIVE"),
+		rostered(4, "Center Guy", "ACTIVE"),
+	)).View().Content
+	slotStyle := func(name, slot string) string {
 		row := lineWith(raw, name)
-		if !strings.HasPrefix(row, "\x1b[") {
-			t.Fatalf("row %q does not start with a color", row)
+		i := strings.Index(row, fmt.Sprintf("%-3s", slot))
+		j := strings.LastIndex(row[:max(i, 0)], "\x1b[")
+		if i < 0 || j < 0 {
+			t.Fatalf("row %q has no colored %s slot", row, slot)
 		}
-		return row[:strings.IndexByte(row, 'm')+1]
+		return row[j:i]
 	}
-	if pg, g := slotStyle("Point Guy"), slotStyle("Combo Guard"); pg != g {
+	if pg, g := slotStyle("Point Guy", "PG"), slotStyle("Combo Guard", "G"); pg != g {
 		t.Errorf("PG and G are both guards but are styled %q and %q", pg, g)
 	}
-	if pg, c := slotStyle("Point Guy"), slotStyle("Center Guy"); pg == c {
+	if pg, c := slotStyle("Point Guy", "PG"), slotStyle("Center Guy", "C"); pg == c {
 		t.Errorf("PG and C share the style %q, want different colors", pg)
-	}
-}
-
-func TestRosterShowsInjuryLabel(t *testing.T) {
-	got := rosterTab(t, myRoster(entry(0, "Healthy Guy", 1, "ACTIVE"), entry(1, "Sore Guy", 1, "DAY_TO_DAY")))
-	if row := lineWith(got, "Sore Guy"); !strings.HasSuffix(strings.TrimSpace(row), "DTD") {
-		t.Errorf("injured row %q should end with DTD", row)
-	}
-	if row := lineWith(got, "Healthy Guy"); !strings.HasSuffix(strings.TrimSpace(row), "ATL") {
-		t.Errorf("healthy row %q should have no injury label", row)
 	}
 }
 
 func TestRosterShowsOnlyMyTeam(t *testing.T) {
 	theirs := espn.TeamRoster{TeamID: 1}
-	theirs.Roster.Entries = []espn.RosterEntry{entry(0, "Their Guy", 1, "ACTIVE")}
-	got := rosterTab(t, theirs, myRoster(entry(0, "My Guy", 1, "ACTIVE")))
+	theirs.Roster.Entries = []espn.RosterEntry{entry(0, "Their Guy", "ACTIVE")}
+	got := rosterTab(t, theirs, myRoster(entry(0, "My Guy", "ACTIVE")))
 	if !strings.Contains(got, "My Guy") || strings.Contains(got, "Their Guy") {
 		t.Errorf("want only my team's players:\n%s", got)
 	}
@@ -343,7 +572,11 @@ func freeAgent(name string, pos, proTeam int, owned float64, splits ...espn.Stat
 	}}
 }
 
-func split(id string, avg float64) espn.StatSplit { return espn.StatSplit{ID: id, AppliedAverage: avg} }
+const statGamesPlayed = 42
+
+func split(id string, avg float64) espn.StatSplit {
+	return espn.StatSplit{ID: id, AppliedAverage: avg, Stats: espn.StatLine{statGamesPlayed: 1}}
+}
 
 func freeAgentsTab(t *testing.T, players ...espn.PoolPlayer) string {
 	t.Helper()
@@ -373,11 +606,16 @@ func TestFreeAgentsListInGivenOrderWithSeasonAverage(t *testing.T) {
 	}
 }
 
-func TestFreeAgentWithoutSeasonSplitShowsDash(t *testing.T) {
-	got := freeAgentsTab(t, freeAgent("Rookie Guy", 3, 9, 1.0, split("002026", 20), split("102027", 15)))
-	row := strings.Fields(lineWith(got, "Rookie Guy"))
-	if len(row) == 0 || row[len(row)-1] != "-" {
-		t.Errorf("row = %v, want the average column to be -", row)
+func TestFreeAgentWithoutSeasonGamesShowsDash(t *testing.T) {
+	got := freeAgentsTab(t,
+		freeAgent("Rookie Guy", 3, 9, 1.0, split("002026", 20), split("102027", 15)),
+		freeAgent("Sidelined Guy", 3, 9, 1.0, espn.StatSplit{ID: "002027"}),
+	)
+	for _, name := range []string{"Rookie Guy", "Sidelined Guy"} {
+		row := strings.Fields(lineWith(got, name))
+		if len(row) == 0 || row[len(row)-1] != "-" {
+			t.Errorf("row = %v, want the average column to be -", row)
+		}
 	}
 }
 
@@ -413,7 +651,7 @@ func activityLines(got string) []string {
 		if strings.Contains(line, "tab/shift+tab") {
 			break
 		}
-		if line = strings.Join(strings.Fields(line), " "); line != "" {
+		if line = words(line); line != "" {
 			lines = append(lines, line)
 		}
 	}
@@ -541,14 +779,14 @@ func myMatchupTab(t *testing.T, matchups ...espn.Matchup) string {
 func awayMatchups() []espn.Matchup {
 	other := side(8, 10)
 	away := scoredToday(lineupSide(myTeam, 843, []espn.RosterEntry{
-		entry(12, "My Bench Guy", 1, "ACTIVE"),
-		entry(0, "My Point Guy", 1, "ACTIVE"),
-		entry(4, "My Center With A Very Long Name", 1, "ACTIVE"),
+		entry(12, "My Bench Guy", "ACTIVE"),
+		entry(0, "My Point Guy", "ACTIVE"),
+		entry(4, "My Center With A Very Long Name", "ACTIVE"),
 	}, map[string]float64{"My Point Guy": 301.5, "My Center With A Very Long Name": 120}),
 		42.5, map[string]float64{"My Point Guy": 12.5, "My Center With A Very Long Name": 30, "My Bench Guy": 4})
 	home := scoredToday(lineupSide(1, 812.5, []espn.RosterEntry{
-		entry(1, "Their Shooting Guy", 1, "ACTIVE"),
-		entry(0, "Their Point Guy", 1, "ACTIVE"),
+		entry(1, "Their Shooting Guy", "ACTIVE"),
+		entry(0, "Their Point Guy", "ACTIVE"),
 	}, map[string]float64{"Their Point Guy": 200, "Their Shooting Guy": 99.5}),
 		27.5, map[string]float64{"Their Point Guy": 20, "Their Shooting Guy": 7.5})
 	return []espn.Matchup{{Home: side(7, 5), Away: &other}, {Home: home, Away: &away}}
@@ -572,11 +810,10 @@ func checkScores(t *testing.T, got, mode string, header []string, rows [][2]stri
 		t.Errorf("mode line = %q, want it to start with %q:\n%s", line, mode, got)
 	}
 	for i, line := range scoreHeader(t, got) {
-		if h := strings.Join(strings.Fields(line), " "); h != header[i] {
+		if h := words(line); h != header[i] {
 			t.Errorf("header line %d = %q, want %q:\n%s", i, h, header[i], got)
 		}
 	}
-	words := func(s string) string { return strings.Join(strings.Fields(s), " ") }
 	shown := map[[2]string]bool{}
 	for _, line := range strings.Split(got, "\n") {
 		if mine, theirs, ok := strings.Cut(line, "│"); ok {
@@ -666,7 +903,7 @@ func TestMyMatchupWTogglesWeekWithoutReleaseEvents(t *testing.T) {
 
 func TestMyMatchupShowsBye(t *testing.T) {
 	m := myMatchupModel(t, espn.Matchup{Home: scoredToday(
-		lineupSide(myTeam, 42, []espn.RosterEntry{entry(0, "My Point Guy", 1, "ACTIVE")}, map[string]float64{"My Point Guy": 42}),
+		lineupSide(myTeam, 42, []espn.RosterEntry{entry(0, "My Point Guy", "ACTIVE")}, map[string]float64{"My Point Guy": 42}),
 		6, map[string]float64{"My Point Guy": 6},
 	)})
 	for _, c := range []struct {
@@ -677,7 +914,7 @@ func TestMyMatchupShowsBye(t *testing.T) {
 	} {
 		got := view(m)
 		checkScores(t, got, c.mode, []string{"My Team Bye this week", "Week 42.0", "Today 6.0"}, nil)
-		if row := strings.Join(strings.Fields(lineWith(got, "My Point Guy")), " "); row != c.row {
+		if row := words(lineWith(got, "My Point Guy")); row != c.row {
 			t.Errorf("row = %q, want %q", row, c.row)
 		}
 		m = press(m, wKey)
@@ -689,5 +926,12 @@ func TestMyMatchupShowsLeagueError(t *testing.T) {
 	got := view(openTab(m, "My Matchup"))
 	if !strings.Contains(got, espn.ErrUnauthorized.Error()) || strings.Contains(got, "Loading") {
 		t.Errorf("view = %q, want the league error and no loading line", got)
+	}
+}
+
+func TestAveragesRoundHalvesUpLikeESPN(t *testing.T) {
+	got := rosterTab(t, myRoster(rostered(13, "Half Guy", "OUT", split(espn.SplitID(espn.SplitSeasonTotal, 2027), 43.25))))
+	if row := lineWith(got, "Half Guy"); !strings.Contains(row, "43.3") {
+		t.Errorf("row %q should show 43.25 as 43.3", row)
 	}
 }

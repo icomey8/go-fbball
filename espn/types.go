@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 )
 
 type League struct {
@@ -127,6 +128,41 @@ type Player struct {
 	Injured           bool        `json:"injured"`
 	Ownership         Ownership   `json:"ownership"`
 	Stats             []StatSplit `json:"stats"`
+}
+
+// Average is the player's fantasy points per game in the split with this
+// id, such as SplitID(SplitLast7, 2027). ok is false when he has no such
+// split or played no games in it: ESPN sends a window with no games as a
+// split with no stats and no average.
+func (p Player) Average(splitID string) (avg float64, ok bool) {
+	for _, s := range p.Stats {
+		if s.ID == splitID {
+			return s.AppliedAverage, len(s.Stats) > 0
+		}
+	}
+	return 0, false
+}
+
+// GamePoints is the player's fantasy points in his game on this scoring
+// period (day). ok is false when he has no game that day, or it has not
+// started: ESPN adds the split at tip-off, and it keeps sending his latest
+// game, so a split from another day means no game today. A player who is
+// OUT still gets a 0-point split for his team's game.
+func (p Player) GamePoints(scoringPeriod int) (pts float64, ok bool) {
+	for _, s := range p.Stats {
+		if strings.HasPrefix(s.ID, SplitGame) && s.ScoringPeriodID == scoringPeriod {
+			return s.AppliedTotal, true
+		}
+	}
+	return 0, false
+}
+
+// InjuryLabel is the short label for his injury status, "" when healthy.
+func (p Player) InjuryLabel() string {
+	if label, ok := InjuryStatuses[p.InjuryStatus]; ok {
+		return label
+	}
+	return p.InjuryStatus
 }
 
 type Ownership struct {

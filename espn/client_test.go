@@ -368,3 +368,27 @@ func TestStatLineDecodesInfinity(t *testing.T) {
 		t.Errorf("got %v, want PTS 12 and A/TO +Inf", s)
 	}
 }
+
+func TestPlayerAverage(t *testing.T) {
+	var p Player
+	err := json.Unmarshal([]byte(`{"stats": [
+		{"id": "002027", "appliedAverage": 31.5, "stats": {"42": 20}},
+		{"id": "012027", "seasonId": 2027, "statSplitTypeId": 1}
+	]}`), &p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		split  string
+		avg    float64
+		played bool
+	}{
+		{SplitID(SplitSeasonTotal, 2027), 31.5, true},
+		{SplitID(SplitLast7, 2027), 0, false},
+		{SplitID(SplitLast15, 2027), 0, false},
+	} {
+		if avg, ok := p.Average(c.split); avg != c.avg || ok != c.played {
+			t.Errorf("Average(%q) = %v, %v; want %v, %v", c.split, avg, ok, c.avg, c.played)
+		}
+	}
+}
