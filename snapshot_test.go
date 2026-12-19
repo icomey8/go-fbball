@@ -176,8 +176,7 @@ func TestSnapshotShowsMarkedUntilEveryDatasetIsLive(t *testing.T) {
 	m, _ = m.Update(fetched[[]espn.TeamRoster]{at: time.Now()})
 	m, _ = m.Update(fetched[[]espn.PoolPlayer]{at: time.Now()})
 	m, _ = m.Update(fetched[[]espn.Activity]{at: time.Now()})
-	_, cmd := m.Update(fetched[map[int]string]{val: map[int]string{}, at: time.Now()})
-	m, _ = m.Update(fetched[map[int]string]{val: map[int]string{}, at: time.Now()})
+	m, cmd := m.Update(fetched[map[int]string]{val: map[int]string{}, at: time.Now()})
 	if got := view(m); strings.Contains(got, "Saved") || strings.Contains(got, "Refresh failed") {
 		t.Errorf("every dataset is live but the status line stayed:\n%s", got)
 	}
