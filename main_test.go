@@ -961,3 +961,10 @@ func TestMyMatchupShowsLeagueError(t *testing.T) {
 		t.Errorf("view = %q, want the league error and no loading line", got)
 	}
 }
+
+func TestAveragesRoundHalvesUpLikeESPN(t *testing.T) {
+	got := rosterTab(t, myRoster(rostered(13, "Half Guy", "OUT", split(espn.SplitID(espn.SplitSeasonTotal, 2027), 43.25))))
+	if row := lineWith(got, "Half Guy"); !strings.Contains(row, "43.3") {
+		t.Errorf("row %q should show 43.25 as 43.3", row)
+	}
+}

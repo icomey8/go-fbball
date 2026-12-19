@@ -36,7 +36,7 @@ func renderFreeAgents(players []espn.PoolPlayer, seasonSplit string) string {
 		p := pp.Player
 		avg := "-"
 		if a, ok := p.Average(seasonSplit); ok {
-			avg = fmt.Sprintf("%.1f", a)
+			avg = oneDecimal(a)
 		}
 		own := fmt.Sprintf("%.1f%%", p.Ownership.PercentOwned)
 		fmt.Fprintf(&b, "%-26s %-3s %-4s %6s %6s\n", p.FullName, espn.Positions[p.DefaultPositionID], espn.ProTeams[p.ProTeamID], own, avg)

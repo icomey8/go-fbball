@@ -169,7 +169,7 @@ func lineupLines(rows []rosterRow) []string {
 		}
 		avg, today := "-", "-"
 		if r.hasAvg {
-			avg = fmt.Sprintf("%.1f", r.avg)
+			avg = oneDecimal(r.avg)
 		}
 		if r.playing {
 			today = fmt.Sprintf("%g", r.today)
@@ -244,10 +244,16 @@ func hotColdLines(rows []rosterRow) []string {
 		if diff < 0 {
 			arrow = red.Render("▼")
 		}
-		lines = append(lines, fmt.Sprintf("%s %-16s %+7.1f  %s  L7 %.1f",
-			arrow, shorten(r.name, 16), diff, sparkline(r.avg, r.l30, r.l15, r.l7), r.l7))
+		lines = append(lines, fmt.Sprintf("%s %-16s %+7.1f  %s  L7 %s",
+			arrow, shorten(r.name, 16), diff, sparkline(r.avg, r.l30, r.l15, r.l7), oneDecimal(r.l7)))
 	}
 	return lines
+}
+
+// oneDecimal shows an average to one decimal, rounding halves up as
+// espn.com does: 43.25 is "43.3", where %.1f gives "43.2".
+func oneDecimal(avg float64) string {
+	return fmt.Sprintf("%.1f", math.Round(avg*10)/10)
 }
 
 // sparkline draws one tick per average. The lowest tick is 15 points or
