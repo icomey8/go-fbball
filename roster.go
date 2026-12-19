@@ -19,7 +19,7 @@ func viewRoster(m model) string {
 			id := myTeamID(league, m.client.Creds.SWID)
 			for _, r := range rosters {
 				if r.TeamID == id {
-					return renderRoster(rosterRows(r.Roster.Entries, league.SeasonID, league.ScoringPeriodID))
+					return renderRoster(rosterRows(r.Roster.Entries, league.SeasonID, league.ScoringPeriodID), m.badges)
 				}
 			}
 			return "None of the teams in this league is yours.\n"
@@ -132,8 +132,10 @@ const (
 	rightWidth = 45
 )
 
-func renderRoster(rows []rosterRow) string {
-	return alertLine(rows) + "\n\n" + box(lineupLines(rows), tonightLines(rows), hotColdLines(rows))
+// renderRoster draws the page. badges is true when the terminal shows Kitty
+// graphics, so the lineup draws slot badges instead of text.
+func renderRoster(rows []rosterRow, badges bool) string {
+	return alertLine(rows) + "\n\n" + box(lineupLines(rows, badges), tonightLines(rows), hotColdLines(rows))
 }
 
 // alertLine names every injured starter, or says the lineup is healthy.
@@ -153,7 +155,7 @@ func alertLine(rows []rosterRow) string {
 
 // lineupLines is the left column: a header, then one line per player, with a
 // label line where the bench and injured reserve begin.
-func lineupLines(rows []rosterRow) []string {
+func lineupLines(rows []rosterRow, badges bool) []string {
 	lines := []string{fmt.Sprintf("%30s%7s%7s", "", "Avg", "Today")}
 	labels := map[section]string{bench: "Bench", ir: "Injured reserve"}
 	current := starters
@@ -174,12 +176,21 @@ func lineupLines(rows []rosterRow) []string {
 		if r.playing {
 			today = fmt.Sprintf("%g", r.today)
 		}
-		lines = append(lines, slotStyles[r.slot].Render(fmt.Sprintf("%-3s", r.slot))+"  "+
+		lines = append(lines, slotCell(r.slot, badges)+"  "+
 			nameStyle.Render(fmt.Sprintf("%-20s", shorten(r.name, 20)))+
 			statusStyle(r.status).Render(fmt.Sprintf("%-5.5s", r.status))+
 			fmt.Sprintf("%7s%7s", avg, today))
 	}
 	return lines
+}
+
+// slotCell is the lineup's 3-cell slot column: the slot's badge when badges
+// is true and it has one, else the slot name colored by position group.
+func slotCell(slot string, badges bool) string {
+	if b, ok := badge(slot); badges && ok {
+		return b
+	}
+	return slotStyles[slot].Render(fmt.Sprintf("%-3s", slot))
 }
 
 // tonightLines is the top of the right column: each starter playing today,

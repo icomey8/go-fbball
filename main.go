@@ -11,6 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 
 	"fbball_tui/espn"
 )
@@ -49,6 +50,7 @@ type model struct {
 	players     result[map[int]string]
 	showWeek    bool
 	keyReleases bool
+	badges      bool // the terminal shows Kitty graphics, so My Roster draws slot badges
 }
 
 // tab is one page of the app. view draws the page body below the tab bar.
@@ -68,6 +70,7 @@ var tabs = []tab{
 
 func (m model) Init() tea.Cmd {
 	return tea.Batch(
+		tea.Raw(kittyQuery),
 		func() tea.Msg {
 			league, err := m.client.League(context.Background())
 			return result[espn.League]{val: league, err: err, done: true}
@@ -115,6 +118,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.activity = msg
 	case result[map[int]string]:
 		m.players = msg
+	case uv.KittyGraphicsEvent:
+		// The terminal answered kittyQuery, so send it the badges once.
+		if kittyGraphicsOK(msg) && !m.badges {
+			m.badges = true
+			return m, tea.Raw(badgeTransmission())
+		}
 	case tea.KeyboardEnhancementsMsg:
 		m.keyReleases = msg.SupportsEventTypes()
 	case tea.KeyReleaseMsg:
