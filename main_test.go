@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -100,17 +101,74 @@ func openTab(m tea.Model, title string) tea.Model {
 	panic("no tab titled " + title)
 }
 
+// highlighted is the text of the header drawn on the orange #F5873B
+// background, which marks the active tab.
+func highlighted(m tea.Model) string {
+	header, _, _ := strings.Cut(m.View().Content, "\n")
+	match := regexp.MustCompile(`\x1b\[[0-9;]*48;2;245;135;59m([^\x1b]*)`).FindStringSubmatch(header)
+	if match == nil {
+		return ""
+	}
+	return strings.TrimSpace(match[1])
+}
+
+func headerAndFooter(m tea.Model) (header, footer string) {
+	lines := strings.Split(strings.TrimSuffix(view(m), "\n"), "\n")
+	return lines[0], lines[len(lines)-1]
+}
+
 func TestTabBarOrderOpensOnMyMatchup(t *testing.T) {
 	var m tea.Model = newTestModel()
-	bar := strings.Fields(strings.SplitN(view(m), "\n", 2)[0])
-	if got, want := strings.Join(bar, " "), "My Matchup My Roster Free Agents Matchups Standings"; got != want {
+	header, footer := headerAndFooter(m)
+	if got, want := strings.Join(strings.Fields(header), " "), "1 My Matchup 2 My Roster 3 Free Agents 4 Matchups 5 Standings"; got != want {
 		t.Errorf("tab bar = %q, want %q", got, want)
+	}
+	if got, want := strings.Join(strings.Fields(footer), " "), "tab next 1-5 jump q quit"; got != want {
+		t.Errorf("footer = %q, want %q", got, want)
+	}
+	if got := highlighted(m); got != "1 My Matchup" {
+		t.Errorf("highlighted tab = %q, want My Matchup", got)
+	}
+	if got := highlighted(press(m, tabKey)); got != "2 My Roster" {
+		t.Errorf("after tab, highlighted tab = %q, want My Roster", got)
 	}
 
 	m, _ = m.Update(result[espn.League]{done: true, val: espn.League{Teams: []espn.Team{team(myTeam, 1, "My Team", "{ME}")}}})
 	m, _ = m.Update(result[[]espn.Matchup]{done: true, val: []espn.Matchup{{Home: side(myTeam, 1)}}})
 	if got := view(m); !strings.Contains(got, "Bye this week") {
 		t.Errorf("with no key pressed, view = %q, want the My Matchup tab", got)
+	}
+}
+
+func TestHeaderShowsLeagueAndWeekOnceLoadedIfTheyFit(t *testing.T) {
+	league := func(name string) espn.League {
+		l := espn.League{ScoringPeriodID: 58, Settings: espn.Settings{Name: name}}
+		l.Status.CurrentMatchupPeriod = 9
+		return l
+	}
+	for _, tc := range []struct {
+		name string
+		msg  result[espn.League]
+		want bool
+	}{
+		{"loading", result[espn.League]{}, false},
+		{"load failed", result[espn.League]{done: true, err: espn.ErrUnauthorized}, false},
+		{"loaded", result[espn.League]{done: true, val: league("Coom League")}, true},
+		{"loaded, no room", result[espn.League]{done: true, val: league("The Extremely Long League Name")}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, _ := newTestModel().Update(tc.msg)
+			header, _ := headerAndFooter(m)
+			switch {
+			case tc.want && !strings.HasSuffix(header, " Coom League  Week 9 · Day 58 "):
+				t.Errorf("header = %q, want the league and week at the end", header)
+			case !tc.want && !strings.HasSuffix(header, " Standings "):
+				t.Errorf("header = %q, want nothing after the tabs", header)
+			}
+			if w := ansi.StringWidth(header); w > appWidth || (tc.want && w != appWidth) {
+				t.Errorf("header is %d cells, want the league and week flush with the %d-cell page edge", w, appWidth)
+			}
+		})
 	}
 }
 
@@ -648,7 +706,7 @@ func activityLines(got string) []string {
 	}
 	var lines []string
 	for _, line := range strings.Split(section, "\n") {
-		if strings.Contains(line, "tab/shift+tab") {
+		if strings.Contains(line, "quit") {
 			break
 		}
 		if line = words(line); line != "" {
@@ -806,7 +864,7 @@ func scoreHeader(t *testing.T, got string) []string {
 
 func checkScores(t *testing.T, got, mode string, header []string, rows [][2]string) {
 	t.Helper()
-	if line := lineWith(got, " · "); !strings.HasPrefix(line, mode+" · ") {
+	if line := lineWith(got, "Player points"); !strings.HasPrefix(line, mode+" · ") {
 		t.Errorf("mode line = %q, want it to start with %q:\n%s", line, mode, got)
 	}
 	for i, line := range scoreHeader(t, got) {
