@@ -139,7 +139,7 @@ func renderRoster(rows []rosterRow, badges bool) string {
 }
 
 // lineupLines is the left column: a header, then one line per player, with a
-// label line where the bench and injured reserve begin.
+// blank line and a label line where the bench and injured reserve begin.
 func lineupLines(rows []rosterRow, badges bool) []string {
 	lines := []string{fmt.Sprintf("%30s%7s%7s", "", "Avg", "Today")}
 	labels := map[section]string{bench: "Bench", ir: "Injured reserve"}
@@ -148,7 +148,7 @@ func lineupLines(rows []rosterRow, badges bool) []string {
 		if r.section != current {
 			current = r.section
 			label := labels[current]
-			lines = append(lines, label+" "+faint.Render(strings.Repeat("┄", leftWidth-len(label)-1)))
+			lines = append(lines, "", label+" "+faint.Render(strings.Repeat("┄", leftWidth-len(label)-1)))
 		}
 		nameStyle := lipgloss.NewStyle()
 		if r.injuredStarter() {

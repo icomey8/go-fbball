@@ -451,16 +451,23 @@ func TestRosterLineupShowsSectionsAvgAndToday(t *testing.T) {
 	))
 	var lineup []string
 	for _, cell := range boxColumn(got, 0) {
-		if cell != "" {
-			lineup = append(lineup, strings.Join(strings.Fields(strings.ReplaceAll(cell, "┄", "")), " "))
-		}
+		lineup = append(lineup, strings.Join(strings.Fields(strings.ReplaceAll(cell, "┄", "")), " "))
+	}
+	// Keep the blank rows between sections, not the box's padding rows.
+	for len(lineup) > 0 && lineup[0] == "" {
+		lineup = lineup[1:]
+	}
+	for len(lineup) > 0 && lineup[len(lineup)-1] == "" {
+		lineup = lineup[:len(lineup)-1]
 	}
 	want := []string{
 		"Avg Today",
 		"PG Point Guy 35.6 17.5",
 		"C Rookie Guy - 12",
+		"",
 		"Bench",
 		"BE Bench Guy 28.3 -",
+		"",
 		"Injured reserve",
 		"IR Hurt Guy OUT 43.2 0",
 	}
