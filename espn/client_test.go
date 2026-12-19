@@ -392,3 +392,17 @@ func TestPlayerAverage(t *testing.T) {
 		}
 	}
 }
+
+func TestStatLineRoundTripsInfinity(t *testing.T) {
+	data, err := json.Marshal(StatLine{0: 12.5, 35: math.Inf(1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s StatLine
+	if err := json.Unmarshal(data, &s); err != nil {
+		t.Fatal(err)
+	}
+	if s[0] != 12.5 || !math.IsInf(s[35], 1) {
+		t.Errorf("%s decoded as %v, want PTS 12.5 and A/TO +Inf", data, s)
+	}
+}
