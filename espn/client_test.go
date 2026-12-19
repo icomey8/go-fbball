@@ -370,8 +370,6 @@ func TestStatLineDecodesInfinity(t *testing.T) {
 }
 
 func TestPlayerAverage(t *testing.T) {
-	// The last 7 days split is how ESPN sends a window with no games: no
-	// stats and no average.
 	var p Player
 	err := json.Unmarshal([]byte(`{"stats": [
 		{"id": "002027", "appliedAverage": 31.5, "stats": {"42": 20}},

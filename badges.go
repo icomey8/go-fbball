@@ -9,14 +9,6 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 )
 
-// Slot badges are small images of each lineup slot, drawn by terminals that
-// support the Kitty graphics protocol. badges/render.swift draws the PNGs.
-//
-// At startup the app asks the terminal whether it shows Kitty graphics. If it
-// answers OK, the app sends every badge once, and the view then draws a badge
-// with three placeholder characters the terminal swaps for the image. The
-// placeholders are ordinary text to Bubble Tea, 3 cells wide.
-
 //go:embed badges/*.png
 var badgePNGs embed.FS
 
@@ -28,14 +20,12 @@ var badgeIDs = map[string]int{
 }
 
 // kittyQuery asks the terminal to check a 1x1 test image without keeping it.
-// A terminal with Kitty graphics answers with image id kittyQueryID and "OK".
-// Other terminals ignore it.
+// Terminals without Kitty graphics ignore it.
 const (
 	kittyQueryID = 31
 	kittyQuery   = "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\"
 )
 
-// kittyGraphicsOK reports whether msg is the terminal's OK to kittyQuery.
 func kittyGraphicsOK(msg uv.KittyGraphicsEvent) bool {
 	return msg.Options.ID == kittyQueryID && string(msg.Payload) == "OK"
 }
@@ -51,7 +41,7 @@ func badgeTransmission() string {
 	for slot, id := range badgeIDs {
 		png, err := badgePNGs.ReadFile("badges/" + slot + ".png")
 		if err != nil {
-			panic(err) // every slot in badgeIDs has an embedded PNG
+			panic(err)
 		}
 		data := base64.StdEncoding.EncodeToString(png)
 		for start := 0; start < len(data); start += chunkSize {
@@ -70,9 +60,8 @@ func badgeTransmission() string {
 	return b.String()
 }
 
-// badge draws a slot's badge as 3 placeholder cells, or returns false when
-// the slot has no badge. Each cell is U+10EEEE followed by two diacritics:
-// the first says row 0 of the image, the second which of its 3 columns.
+// Each placeholder cell is U+10EEEE followed by two diacritics: the first
+// says row 0 of the image, the second which of its 3 columns.
 func badge(slot string) (string, bool) {
 	id, ok := badgeIDs[slot]
 	if !ok {

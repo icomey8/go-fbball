@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -240,7 +241,6 @@ func entry(slot int, name string, proTeam int, injury string) espn.RosterEntry {
 
 const myTeam = 4
 
-// rosterDay is today's scoring period in the roster tests.
 const rosterDay = 60
 
 func rosterLeague() espn.League {
@@ -266,21 +266,16 @@ func myRoster(entries ...espn.RosterEntry) espn.TeamRoster {
 	return r
 }
 
-// rostered is a player in a lineup slot with these stat splits.
 func rostered(slot int, name, injury string, splits ...espn.StatSplit) espn.RosterEntry {
 	e := entry(slot, name, 1, injury)
 	e.PlayerPoolEntry.Player.Stats = splits
 	return e
 }
 
-// game is a single-game split on day, the way ESPN sends one once the game
-// has started.
 func game(day int, pts float64) espn.StatSplit {
-	return espn.StatSplit{ID: fmt.Sprintf("0540191%04d", day), StatSplitTypeID: 5, ScoringPeriodID: day, AppliedTotal: pts}
+	return espn.StatSplit{ID: espn.SplitGame + strconv.Itoa(day), StatSplitTypeID: 5, ScoringPeriodID: day, AppliedTotal: pts}
 }
 
-// boxColumn returns the text of one column of the roster box, 0 for Lineup
-// and 1 for the right column, one entry per box row, trimmed.
 func boxColumn(page string, col int) []string {
 	var cells []string
 	for _, line := range strings.Split(page, "\n") {
@@ -292,7 +287,6 @@ func boxColumn(page string, col int) []string {
 	return cells
 }
 
-// hotColdNames lists the players in the Hot / cold panel, top to bottom.
 func hotColdNames(page string) []string {
 	var names []string
 	inPanel := false
@@ -330,9 +324,6 @@ func TestRosterRowFields(t *testing.T) {
 	}
 }
 
-// readRosterFixture is my team's roster in the saved live response, with the
-// season and scoring period it was fetched for. The fixture holds other
-// members' names, so git ignores it and this test skips without it.
 func readRosterFixture(t *testing.T) (entries []espn.RosterEntry, season, day int) {
 	t.Helper()
 	body, err := os.ReadFile(filepath.Join("testdata", "fixtures", "rosters.json"))
@@ -404,11 +395,9 @@ func TestRosterFitsTheWindow(t *testing.T) {
 	checkFits(t, openTab(m, "My Roster").View().Content, 28)
 }
 
-// On a full NBA night all 10 starters play, which makes Tonight taller than
-// the lineup. The page must still fit the 30-line window.
 func TestRosterFitsTheWindowWithEveryStarterPlaying(t *testing.T) {
 	var entries []espn.RosterEntry
-	for i, slot := range []int{0, 1, 2, 3, 4, 5, 6, 11, 11, 11} { // PG through F, then 3 UT
+	for i, slot := range []int{0, 1, 2, 3, 4, 5, 6, 11, 11, 11} {
 		entries = append(entries, rostered(slot, fmt.Sprintf("Starter %d", i), "ACTIVE",
 			split("002027", 30), split("012027", 30+float64(i)), game(rosterDay, 25)))
 	}
@@ -453,7 +442,6 @@ func TestRosterLineupShowsSectionsAvgAndToday(t *testing.T) {
 	for _, cell := range boxColumn(got, 0) {
 		lineup = append(lineup, strings.Join(strings.Fields(strings.ReplaceAll(cell, "┄", "")), " "))
 	}
-	// Keep the blank rows between sections, not the box's padding rows.
 	for len(lineup) > 0 && lineup[0] == "" {
 		lineup = lineup[1:]
 	}
@@ -543,7 +531,6 @@ func TestRosterColorsSlotsByPositionGroup(t *testing.T) {
 		rostered(4, "Center Guy", "ACTIVE"),
 	)}})
 	raw := openTab(m, "My Roster").View().Content
-	// slotStyle is the color code just before the slot label in a row.
 	slotStyle := func(name, slot string) string {
 		row := lineWith(raw, name)
 		i := strings.Index(row, fmt.Sprintf("%-3s", slot))
@@ -594,9 +581,10 @@ func freeAgent(name string, pos, proTeam int, owned float64, splits ...espn.Stat
 	}}
 }
 
-// split is a split with at least one game played (stat 42 is GP).
+const statGamesPlayed = 42
+
 func split(id string, avg float64) espn.StatSplit {
-	return espn.StatSplit{ID: id, AppliedAverage: avg, Stats: espn.StatLine{42: 1}}
+	return espn.StatSplit{ID: id, AppliedAverage: avg, Stats: espn.StatLine{statGamesPlayed: 1}}
 }
 
 func freeAgentsTab(t *testing.T, players ...espn.PoolPlayer) string {

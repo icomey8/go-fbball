@@ -27,7 +27,6 @@ func viewRoster(m model) string {
 	})
 }
 
-// section is the part of the lineup a player is in.
 type section int
 
 const (
@@ -36,24 +35,20 @@ const (
 	ir
 )
 
-// rosterRow is one player as the My Roster page shows him. rosterRows
-// builds the rows from ESPN's data once, so the panels never read espn types.
 type rosterRow struct {
-	slot         string // espn.LineupSlots name, such as "PG" or "BE"
+	slot         string
 	section      section
 	name         string
-	status       string  // "" when healthy, else the espn.InjuryStatuses label
-	avg          float64 // season average
+	status       string
+	avg          float64
 	hasAvg       bool
-	today        float64 // points in today's game
-	playing      bool    // his game today has started
-	l7, l15, l30 float64 // last 7, 15, and 30 day averages
-	hasL7        bool    // false when he played no games in the last 7 days
+	today        float64
+	playing      bool
+	l7, l15, l30 float64
+	hasL7        bool
 }
 
-// rosterRows turns roster entries into rows, starters first, then the bench,
-// then injured reserve. today is the league's current scoring period.
-func rosterRows(entries []espn.RosterEntry, season, today int) []rosterRow {
+func rosterRows(entries []espn.RosterEntry, season, scoringPeriod int) []rosterRow {
 	var rows []rosterRow
 	for _, e := range byLineupSlot(entries) {
 		p := e.PlayerPoolEntry.Player
@@ -73,14 +68,12 @@ func rosterRows(entries []espn.RosterEntry, season, today int) []rosterRow {
 		r.l7, r.hasL7 = p.Average(espn.SplitID(espn.SplitLast7, season))
 		r.l15, _ = p.Average(espn.SplitID(espn.SplitLast15, season))
 		r.l30, _ = p.Average(espn.SplitID(espn.SplitLast30, season))
-		r.today, r.playing = p.GamePoints(today)
+		r.today, r.playing = p.GamePoints(scoringPeriod)
 		rows = append(rows, r)
 	}
 	return rows
 }
 
-// injuredStarter is a hurt player in the starting lineup. The lineup shows
-// his name in bold red.
 func (r rosterRow) injuredStarter() bool {
 	return r.section == starters && r.status != ""
 }
@@ -112,8 +105,6 @@ var (
 	amber = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
 )
 
-// statusStyle colors an injury label: amber for day to day, red for
-// anything worse.
 func statusStyle(status string) lipgloss.Style {
 	switch status {
 	case "":
@@ -124,22 +115,16 @@ func statusStyle(status string) lipgloss.Style {
 	return red
 }
 
-// The box is 100 cells wide: a border, the 44-cell Lineup column, a border
-// at column 49, the 45-cell right column, and a border, with 2 cells of
-// margin inside each column.
 const (
 	leftWidth  = 44
 	rightWidth = 45
+	margin     = "  "
 )
 
-// renderRoster draws the page. badges is true when the terminal shows Kitty
-// graphics, so the lineup draws slot badges instead of text.
 func renderRoster(rows []rosterRow, badges bool) string {
 	return box(lineupLines(rows, badges), tonightLines(rows), hotColdLines(rows))
 }
 
-// lineupLines is the left column: a header, then one line per player, with a
-// blank line and a label line where the bench and injured reserve begin.
 func lineupLines(rows []rosterRow, badges bool) []string {
 	lines := []string{fmt.Sprintf("%30s%7s%7s", "", "Avg", "Today")}
 	labels := map[section]string{bench: "Bench", ir: "Injured reserve"}
@@ -169,8 +154,6 @@ func lineupLines(rows []rosterRow, badges bool) []string {
 	return lines
 }
 
-// slotCell is the lineup's 3-cell slot column: the slot's badge when badges
-// is true and it has one, else the slot name colored by position group.
 func slotCell(slot string, badges bool) string {
 	if b, ok := badge(slot); badges && ok {
 		return b
@@ -178,9 +161,7 @@ func slotCell(slot string, badges bool) string {
 	return slotStyles[slot].Render(fmt.Sprintf("%-3s", slot))
 }
 
-// tonightLines is the top of the right column: each starter playing today,
-// with a meter of his points against his season average, then the total.
-// An OUT starter's game always shows 0 points, so he is left out.
+// ESPN sends an OUT player a 0-point game split for his team's game today.
 func tonightLines(rows []rosterRow) []string {
 	var lines []string
 	var total float64
@@ -198,18 +179,18 @@ func tonightLines(rows []rosterRow) []string {
 	return append(lines, "", fmt.Sprintf("%-16s %3g", "Starters tonight", total)+faint.Render("   meter: pts vs avg"))
 }
 
-const meterWidth = 14
+const (
+	meterWidth  = 14
+	meterFullAt = 1.5
+)
 
-// meter draws points as a share of the season average: amber below 100%,
-// green at or above, and full at 150%. share is the percentage, or "-" with
-// no season average to compare with.
 func meter(points, avg float64) (bar, share string) {
 	if avg <= 0 {
 		return faint.Render(strings.Repeat("━", meterWidth)), "-"
 	}
 	ratio := points / avg
-	filled := int(math.Round(ratio / 1.5 * meterWidth))
-	filled = max(0, min(meterWidth, filled)) // negative points draw an empty meter
+	filled := int(math.Round(ratio / meterFullAt * meterWidth))
+	filled = max(0, min(meterWidth, filled))
 	color := amber
 	if ratio >= 1 {
 		color = green
@@ -218,9 +199,6 @@ func meter(points, avg float64) (bar, share string) {
 	return bar, fmt.Sprintf("%.0f%%", ratio*100)
 }
 
-// hotColdLines is the bottom of the right column: the 3 players whose last 7
-// days beat their season average by the most, then the 3 who fell furthest
-// below it. Injured reserve and players without both averages are left out.
 func hotColdLines(rows []rosterRow) []string {
 	var players []rosterRow
 	for _, r := range rows {
@@ -251,20 +229,18 @@ func oneDecimal(avg float64) string {
 	return fmt.Sprintf("%.1f", math.Round(avg*10)/10)
 }
 
-// sparkline draws one tick per average. The lowest tick is 15 points or
-// fewer and the highest is 65 or more.
+const sparkFloor, sparkCeiling = 15.0, 65.0
+
 func sparkline(averages ...float64) string {
 	ticks := []rune("▁▂▃▄▅▆▇█")
 	var b strings.Builder
 	for _, a := range averages {
-		i := int((a - 15) / 50 * float64(len(ticks)))
+		i := int((a - sparkFloor) / (sparkCeiling - sparkFloor) * float64(len(ticks)))
 		b.WriteRune(ticks[max(0, min(len(ticks)-1, i))])
 	}
 	return b.String()
 }
 
-// shorten fits a name into width cells, as "T. Haliburton" if that fits and
-// cut off at width if not.
 func shorten(name string, width int) string {
 	if utf8.RuneCountInString(name) <= width {
 		return name
@@ -275,20 +251,16 @@ func shorten(name string, width int) string {
 	return fmt.Sprintf("%.*s", width, name)
 }
 
-// box draws the page's one rounded box: Lineup on the left, and Tonight
-// above Hot / cold on the right. Each column gets a blank first and last row.
 func box(lineup, tonight, hotCold []string) string {
 	border := faint.Render("│")
-	// rightSide is the right half of a box row, from the middle border to the
-	// right edge.
-	rightSide := func(line string) string { return border + "  " + pad(line, rightWidth) + "  " + border }
+	rightSide := func(line string) string { return border + margin + pad(line, rightWidth) + margin + border }
 
 	left := append([]string{""}, lineup...)
 	right := []string{rightSide("")}
 	for _, line := range tonight {
 		right = append(right, rightSide(line))
 	}
-	right = append(right, faint.Render("├")+title("Hot / cold · L7 vs season", rightWidth+4)+faint.Render("┤"))
+	right = append(right, faint.Render("├")+title("Hot / cold · L7 vs season", span(rightWidth))+faint.Render("┤"))
 	for _, line := range hotCold {
 		right = append(right, rightSide(line))
 	}
@@ -301,20 +273,20 @@ func box(lineup, tonight, hotCold []string) string {
 	left, right = append(left, ""), append(right, rightSide(""))
 
 	var b strings.Builder
-	b.WriteString(faint.Render("╭") + title("Lineup", leftWidth+4) + faint.Render("┬") + title("Tonight", rightWidth+4) + faint.Render("╮") + "\n")
+	b.WriteString(faint.Render("╭") + title("Lineup", span(leftWidth)) + faint.Render("┬") + title("Tonight", span(rightWidth)) + faint.Render("╮") + "\n")
 	for i := range left {
-		b.WriteString(border + "  " + pad(left[i], leftWidth) + "  " + right[i] + "\n")
+		b.WriteString(border + margin + pad(left[i], leftWidth) + margin + right[i] + "\n")
 	}
-	b.WriteString(faint.Render("╰"+strings.Repeat("─", leftWidth+4)+"┴"+strings.Repeat("─", rightWidth+4)+"╯") + "\n")
+	b.WriteString(faint.Render("╰"+strings.Repeat("─", span(leftWidth))+"┴"+strings.Repeat("─", span(rightWidth))+"╯") + "\n")
 	return b.String()
 }
 
-// title is a stretch of top border width cells long with a name in it.
+func span(width int) int { return width + 2*len(margin) }
+
 func title(name string, width int) string {
 	return faint.Render("─ ") + name + " " + faint.Render(strings.Repeat("─", width-3-lipgloss.Width(name)))
 }
 
-// pad fills a line, which may hold color codes, with spaces to width cells.
 func pad(line string, width int) string {
 	return line + strings.Repeat(" ", max(0, width-lipgloss.Width(line)))
 }

@@ -18,11 +18,8 @@ import (
 	"fbball_tui/espn"
 )
 
-// kittyOK is the reply a terminal with Kitty graphics sends to kittyQuery.
 var kittyOK = uv.KittyGraphicsEvent{Options: kitty.Options{ID: kittyQueryID}, Payload: []byte("OK")}
 
-// badgeRosterModel is a model showing My Roster with a PG, a G/F, which has
-// no badge, and a bench player.
 func badgeRosterModel() tea.Model {
 	m, _ := newTestModel().Update(result[espn.League]{done: true, val: rosterLeague()})
 	m, _ = m.Update(result[[]espn.TeamRoster]{done: true, val: []espn.TeamRoster{myRoster(
@@ -46,7 +43,6 @@ func TestKittyReplyTurnsOnSlotBadges(t *testing.T) {
 		t.Error("a second OK sent the badges again, want them sent once")
 	}
 
-	// nameColumn is the cell where a player's name starts in his row.
 	nameColumn := func(m tea.Model, name string) int {
 		row := lineWith(m.View().Content, name)
 		return lipgloss.Width(row[:strings.Index(row, name)])

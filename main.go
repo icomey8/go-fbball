@@ -50,7 +50,7 @@ type model struct {
 	players     result[map[int]string]
 	showWeek    bool
 	keyReleases bool
-	badges      bool // the terminal shows Kitty graphics, so My Roster draws slot badges
+	badges      bool
 }
 
 // tab is one page of the app. view draws the page body below the tab bar.
@@ -119,7 +119,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case result[map[int]string]:
 		m.players = msg
 	case uv.KittyGraphicsEvent:
-		// The terminal answered kittyQuery, so send it the badges once.
 		if kittyGraphicsOK(msg) && !m.badges {
 			m.badges = true
 			return m, tea.Raw(badgeTransmission())

@@ -1,6 +1,3 @@
-// render.swift draws one solid rounded tile per lineup slot, the badges the
-// My Roster page shows in terminals with Kitty graphics.
-//
 //	swift badges/render.swift <outdir> <aspect>
 //
 // aspect is the tile's width over its height. A badge fills 3 cells by 1
@@ -28,8 +25,7 @@ for (slot, color) in slots {
     hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
   NSGraphicsContext.saveGraphicsState()
   NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-  // Inset the tile so badges on neighboring rows don't touch.
-  let tile = NSRect(x: 3, y: 9, width: Double(w) - 6, height: Double(h) - 18)
+  let tile = NSRect(x: 0, y: 0, width: w, height: h).insetBy(dx: 3, dy: 9)
   color.setFill()
   NSBezierPath(roundedRect: tile, xRadius: tile.height * 0.4, yRadius: tile.height * 0.4).fill()
   let font = NSFont.systemFont(ofSize: tile.height * 0.66, weight: .heavy)
