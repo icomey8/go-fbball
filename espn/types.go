@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 )
 
 type League struct {
@@ -137,6 +138,19 @@ func (p Player) Average(splitID string) (avg float64, ok bool) {
 	for _, s := range p.Stats {
 		if s.ID == splitID {
 			return s.AppliedAverage, len(s.Stats) > 0
+		}
+	}
+	return 0, false
+}
+
+// GamePoints is the player's fantasy points in his game on this scoring
+// period (day). ok is false when he has no game that day, or it has not
+// started: ESPN adds the split at tip-off, and it keeps sending his latest
+// game, so a split from another day means no game today.
+func (p Player) GamePoints(scoringPeriod int) (pts float64, ok bool) {
+	for _, s := range p.Stats {
+		if strings.HasPrefix(s.ID, SplitGame) && s.ScoringPeriodID == scoringPeriod {
+			return s.AppliedTotal, true
 		}
 	}
 	return 0, false

@@ -118,3 +118,13 @@ func lineupCells(s espn.MatchupSide, week bool) []string {
 func lineupCell(player, pts string) string {
 	return fmt.Sprintf("%-*.*s %6s", nameWidth, nameWidth, player, pts)
 }
+
+const (
+	slotWidth = len("SG/SF")
+	nameWidth = 26
+)
+
+func slotLabel(id int) string {
+	name := espn.LineupSlots[id]
+	return slotStyles[name].Render(fmt.Sprintf("%-*s", slotWidth, name))
+}
