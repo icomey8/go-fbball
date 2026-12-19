@@ -8,6 +8,7 @@ import (
 	"log"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -24,33 +25,74 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	m := model{client: espn.NewClient(creds, *season)}
+	m := model{client: espn.NewClient(creds, *season), snapshotPath: snapshotPath(creds.LeagueID, *season)}
+	if s, ok := loadSnapshot(m.snapshotPath, time.Now()); ok {
+		m = m.seed(s)
+	}
 	if _, err := tea.NewProgram(m).Run(); err != nil {
 		log.Fatal(err)
 	}
 }
 
-// result is one dataset fetched from ESPN. The zero value means the fetch
-// is still running. Once it finishes, done is true and either val or err
-// is set. A fetch also sends its result back to Update as a message.
+// result is one dataset. asOf is when val was fetched; zero means no value
+// yet. err is the latest fetch's error; any val is from before it.
 type result[T any] struct {
 	val  T
+	asOf time.Time
 	err  error
-	done bool
 }
 
+// fetched is the message a fetch sends back to Update.
+type fetched[T any] struct {
+	val T
+	err error
+	at  time.Time
+}
+
+// apply is the one merge rule: success replaces the value, failure keeps it.
+func apply[T any](r result[T], f fetched[T]) result[T] {
+	if f.err != nil {
+		r.err = f.err
+		return r
+	}
+	return result[T]{val: f.val, asOf: f.at}
+}
+
+// land merges a fetch into its dataset and saves the snapshot if it was the
+// last of the round.
+func land[T any](m *model, r *result[T], f fetched[T]) (tea.Model, tea.Cmd) {
+	*r = apply(*r, f)
+	m.pending--
+	return *m, m.saveWhenDone()
+}
+
+func fetch[T any](get func(context.Context) (T, error)) tea.Cmd {
+	return func() tea.Msg {
+		val, err := get(context.Background())
+		return fetched[T]{val: val, err: err, at: time.Now()}
+	}
+}
+
+// refreshMsg starts a round of fetches for every dataset.
+type refreshMsg struct{}
+
 type model struct {
-	client      *espn.Client
-	activeTab   int
-	league      result[espn.League]
-	matchups    result[[]espn.Matchup]
-	rosters     result[[]espn.TeamRoster]
-	freeAgents  result[[]espn.PoolPlayer]
-	activity    result[[]espn.Activity]
-	players     result[map[int]string]
-	showWeek    bool
-	keyReleases bool
-	badges      bool
+	client     *espn.Client
+	activeTab  int
+	league     result[espn.League]
+	matchups   result[[]espn.Matchup]
+	rosters    result[[]espn.TeamRoster]
+	freeAgents result[[]espn.PoolPlayer]
+	activity   result[[]espn.Activity]
+	players    result[map[int]string]
+	// started is when the latest refresh began and pending counts its
+	// fetches still running.
+	started      time.Time
+	pending      int
+	snapshotPath string
+	showWeek     bool
+	keyReleases  bool
+	badges       bool
 }
 
 // tab is one page of the app. view draws the page body below the tab bar.
@@ -73,55 +115,54 @@ type keyHint struct{ key, desc string }
 var keyHints = []keyHint{{"tab", "next"}, {"1-" + strconv.Itoa(len(tabs)), "jump"}, {"q", "quit"}}
 
 func (m model) Init() tea.Cmd {
-	return tea.Batch(
-		tea.Raw(kittyQuery),
-		func() tea.Msg {
-			league, err := m.client.League(context.Background())
-			return result[espn.League]{val: league, err: err, done: true}
-		},
-		func() tea.Msg {
-			players, err := m.client.Players(context.Background())
-			return result[map[int]string]{val: players, err: err, done: true}
-		},
-	)
+	return tea.Batch(tea.Raw(kittyQuery), func() tea.Msg { return refreshMsg{} })
+}
+
+// refresh starts the fetches that need nothing but the client. The rest
+// start when the league arrives, because their arguments come from it.
+func (m model) refresh() (model, tea.Cmd) {
+	m.started = time.Now()
+	m.pending += 2
+	return m, tea.Batch(fetch(m.client.League), fetch(m.client.Players))
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
-	case result[espn.League]:
-		m.league = msg
+	case refreshMsg:
+		return m.refresh()
+	case fetched[espn.League]:
+		m.league = apply(m.league, msg)
+		m.pending--
 		if msg.err == nil {
 			league := msg.val
+			m.pending += 4
 			return m, tea.Batch(
-				func() tea.Msg {
-					matchups, err := m.client.BoxScores(context.Background(), league.Status.CurrentMatchupPeriod, league.ScoringPeriodID)
-					return result[[]espn.Matchup]{val: matchups, err: err, done: true}
-				},
-				func() tea.Msg {
-					rosters, err := m.client.Rosters(context.Background(), league.ScoringPeriodID)
-					return result[[]espn.TeamRoster]{val: rosters, err: err, done: true}
-				},
-				func() tea.Msg {
-					players, err := m.client.FreeAgents(context.Background(), league.ScoringPeriodID, freeAgentRows)
-					return result[[]espn.PoolPlayer]{val: players, err: err, done: true}
-				},
-				func() tea.Msg {
+				fetch(func(ctx context.Context) ([]espn.Matchup, error) {
+					return m.client.BoxScores(ctx, league.Status.CurrentMatchupPeriod, league.ScoringPeriodID)
+				}),
+				fetch(func(ctx context.Context) ([]espn.TeamRoster, error) {
+					return m.client.Rosters(ctx, league.ScoringPeriodID)
+				}),
+				fetch(func(ctx context.Context) ([]espn.PoolPlayer, error) {
+					return m.client.FreeAgents(ctx, league.ScoringPeriodID, freeAgentRows)
+				}),
+				fetch(func(ctx context.Context) ([]espn.Activity, error) {
 					// Every activity has at least one leg, so this many fill the section.
-					activity, err := m.client.RecentActivity(context.Background(), activityRows)
-					return result[[]espn.Activity]{val: activity, err: err, done: true}
-				},
+					return m.client.RecentActivity(ctx, activityRows)
+				}),
 			)
 		}
-	case result[[]espn.Matchup]:
-		m.matchups = msg
-	case result[[]espn.TeamRoster]:
-		m.rosters = msg
-	case result[[]espn.PoolPlayer]:
-		m.freeAgents = msg
-	case result[[]espn.Activity]:
-		m.activity = msg
-	case result[map[int]string]:
-		m.players = msg
+		return m, m.saveWhenDone()
+	case fetched[[]espn.Matchup]:
+		return land(&m, &m.matchups, msg)
+	case fetched[[]espn.TeamRoster]:
+		return land(&m, &m.rosters, msg)
+	case fetched[[]espn.PoolPlayer]:
+		return land(&m, &m.freeAgents, msg)
+	case fetched[[]espn.Activity]:
+		return land(&m, &m.activity, msg)
+	case fetched[map[int]string]:
+		return land(&m, &m.players, msg)
 	case uv.KittyGraphicsEvent:
 		if kittyGraphicsOK(msg) && !m.badges {
 			m.badges = true
@@ -185,7 +226,7 @@ func (m model) View() tea.View {
 		}
 	}
 	header := strings.Join(pills, "")
-	if m.league.done && m.league.err == nil {
+	if !m.league.asOf.IsZero() {
 		l := m.league.val
 		right := leagueChip.Render(" "+l.Settings.Name+" ") +
 			dimChip.Render(fmt.Sprintf(" Week %d · Day %d ", l.Status.CurrentMatchupPeriod, l.ScoringPeriodID))
@@ -198,19 +239,19 @@ func (m model) View() tea.View {
 		chips[i] = keyChip.Render(" "+h.key+" ") + dimChip.Render(" "+h.desc+" ")
 	}
 	footer := strings.Join(chips, " ")
-	v := tea.NewView(header + "\n\n" + tabs[m.activeTab].view(m) + "\n" + footer + "\n")
+	v := tea.NewView(header + "\n" + m.status(time.Now()) + "\n" + tabs[m.activeTab].view(m) + "\n" + footer + "\n")
 	v.KeyboardEnhancements.ReportEventTypes = true
 	return v
 }
 
-// render shows a loading line until r is done, then the error if the fetch
-// failed, and otherwise f applied to the data. what names the data, as in
-// "Loading standings...".
+// render shows a loading line until r has a value or an error, the error
+// if the fetch failed with no earlier value, and otherwise f applied to the
+// value. what names the data, as in "Loading standings...".
 func render[T any](r result[T], what string, f func(T) string) string {
 	switch {
-	case !r.done:
+	case r.asOf.IsZero() && r.err == nil:
 		return fmt.Sprintf("Loading %s...\n", what)
-	case r.err != nil:
+	case r.asOf.IsZero():
 		return fmt.Sprintf("Could not load %s:\n%v\n", what, r.err)
 	}
 	return f(r.val)

@@ -12,12 +12,16 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"fbball_tui/espn"
 )
+
+// fetchedAt is when every test fetch finished.
+var fetchedAt = time.Date(2026, 12, 19, 20, 0, 0, 0, time.UTC)
 
 func newTestModel() model {
 	return model{client: espn.NewClient(espn.Credentials{SWID: "{ME}"}, 2027)}
@@ -37,7 +41,7 @@ func TestStandingsShowLoadingThenTeamsBySeed(t *testing.T) {
 		t.Fatalf("before data arrives, view = %q, want a loading line", got)
 	}
 
-	next, _ := m.Update(result[espn.League]{done: true, val: espn.League{Teams: []espn.Team{
+	next, _ := m.Update(fetched[espn.League]{at: fetchedAt, val: espn.League{Teams: []espn.Team{
 		team(1, 3, "Third Place", "{THEM}"),
 		team(4, 1, "First Place", "{ME}"),
 		team(2, 2, "Second Place", "{OTHER}"),
@@ -60,7 +64,7 @@ func TestStandingsShowLoadingThenTeamsBySeed(t *testing.T) {
 }
 
 func TestStandingsShowLoadError(t *testing.T) {
-	next, _ := openTab(newTestModel(), "Standings").Update(result[espn.League]{done: true, err: espn.ErrUnauthorized})
+	next, _ := openTab(newTestModel(), "Standings").Update(fetched[espn.League]{at: fetchedAt, err: espn.ErrUnauthorized})
 	if got := view(next); !strings.Contains(got, "Could not load standings") {
 		t.Fatalf("view = %q, want the load error", got)
 	}
@@ -133,8 +137,8 @@ func TestTabBarOrderOpensOnMyMatchup(t *testing.T) {
 		t.Errorf("after tab, highlighted tab = %q, want My Roster", got)
 	}
 
-	m, _ = m.Update(result[espn.League]{done: true, val: espn.League{Teams: []espn.Team{team(myTeam, 1, "My Team", "{ME}")}}})
-	m, _ = m.Update(result[[]espn.Matchup]{done: true, val: []espn.Matchup{{Home: side(myTeam, 1)}}})
+	m, _ = m.Update(fetched[espn.League]{at: fetchedAt, val: espn.League{Teams: []espn.Team{team(myTeam, 1, "My Team", "{ME}")}}})
+	m, _ = m.Update(fetched[[]espn.Matchup]{at: fetchedAt, val: []espn.Matchup{{Home: side(myTeam, 1)}}})
 	if got := view(m); !strings.Contains(got, "Bye this week") {
 		t.Errorf("with no key pressed, view = %q, want the My Matchup tab", got)
 	}
@@ -148,13 +152,13 @@ func TestHeaderShowsLeagueAndWeekOnceLoadedIfTheyFit(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name string
-		msg  result[espn.League]
+		msg  tea.Msg
 		want bool
 	}{
-		{"loading", result[espn.League]{}, false},
-		{"load failed", result[espn.League]{done: true, err: espn.ErrUnauthorized}, false},
-		{"loaded", result[espn.League]{done: true, val: league("Coom League")}, true},
-		{"loaded, no room", result[espn.League]{done: true, val: league("The Extremely Long League Name")}, false},
+		{"loading", nil, false},
+		{"load failed", fetched[espn.League]{at: fetchedAt, err: espn.ErrUnauthorized}, false},
+		{"loaded", fetched[espn.League]{at: fetchedAt, val: league("Coom League")}, true},
+		{"loaded, no room", fetched[espn.League]{at: fetchedAt, val: league("The Extremely Long League Name")}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, _ := newTestModel().Update(tc.msg)
@@ -173,8 +177,8 @@ func TestHeaderShowsLeagueAndWeekOnceLoadedIfTheyFit(t *testing.T) {
 }
 
 func TestTabMovesToMyRoster(t *testing.T) {
-	m, _ := newTestModel().Update(result[espn.League]{done: true, val: espn.League{Teams: []espn.Team{team(myTeam, 1, "My Team", "{ME}")}}})
-	m, _ = m.Update(result[[]espn.Matchup]{done: true, val: []espn.Matchup{{Home: side(myTeam, 1)}}})
+	m, _ := newTestModel().Update(fetched[espn.League]{at: fetchedAt, val: espn.League{Teams: []espn.Team{team(myTeam, 1, "My Team", "{ME}")}}})
+	m, _ = m.Update(fetched[[]espn.Matchup]{at: fetchedAt, val: []espn.Matchup{{Home: side(myTeam, 1)}}})
 	got := view(press(m, tabKey))
 	if !strings.Contains(got, "Loading roster...") {
 		t.Errorf("after tab, view = %q, want the My Roster tab loading", got)
@@ -185,7 +189,7 @@ func TestTabMovesToMyRoster(t *testing.T) {
 }
 
 func TestShiftTabFromMyMatchupWrapsToStandings(t *testing.T) {
-	m, _ := newTestModel().Update(result[espn.League]{done: true, val: espn.League{Teams: []espn.Team{team(1, 1, "First Place", "{ME}")}}})
+	m, _ := newTestModel().Update(fetched[espn.League]{at: fetchedAt, val: espn.League{Teams: []espn.Team{team(1, 1, "First Place", "{ME}")}}})
 	got := view(press(m, shiftTabKey))
 	if !strings.Contains(got, "Streak") || !strings.Contains(got, "First Place") {
 		t.Errorf("after shift+tab, view = %q, want the Standings tab", got)
@@ -193,7 +197,7 @@ func TestShiftTabFromMyMatchupWrapsToStandings(t *testing.T) {
 }
 
 func TestDigitJumpsToTab(t *testing.T) {
-	m, _ := newTestModel().Update(result[espn.League]{done: true, val: espn.League{}})
+	m, _ := newTestModel().Update(fetched[espn.League]{at: fetchedAt, val: espn.League{}})
 	got := view(openTab(m, "Free Agents"))
 	if !strings.Contains(got, "Loading free agents...") {
 		t.Errorf("view = %q, want the Free Agents tab loading", got)
@@ -202,7 +206,7 @@ func TestDigitJumpsToTab(t *testing.T) {
 
 func TestStandingsArrivingOnAnotherTabShowAfterSwitchingBack(t *testing.T) {
 	m := press(openTab(newTestModel(), "Standings"), tabKey)
-	m, _ = m.Update(result[espn.League]{done: true, val: espn.League{Teams: []espn.Team{team(1, 1, "First Place", "{ME}")}}})
+	m, _ = m.Update(fetched[espn.League]{at: fetchedAt, val: espn.League{Teams: []espn.Team{team(1, 1, "First Place", "{ME}")}}})
 	if got := view(m); strings.Contains(got, "First Place") {
 		t.Fatalf("after tab from Standings, view = %q, want it wrapped to another tab", got)
 	}
@@ -213,7 +217,7 @@ func TestStandingsArrivingOnAnotherTabShowAfterSwitchingBack(t *testing.T) {
 }
 
 func TestLeagueStartsMatchupsFetch(t *testing.T) {
-	_, cmd := newTestModel().Update(result[espn.League]{done: true, val: espn.League{}})
+	_, cmd := newTestModel().Update(fetched[espn.League]{at: fetchedAt, val: espn.League{}})
 	if cmd == nil {
 		t.Fatal("league arrived but Update returned no command, want the matchups fetch")
 	}
@@ -239,8 +243,8 @@ func TestMatchupsShowEveryMatchupAndMarkMine(t *testing.T) {
 		matchups = append(matchups, espn.Matchup{Home: side(2*i+1, 100+float64(i)+0.5), Away: &away})
 	}
 
-	m, _ := newTestModel().Update(result[espn.League]{done: true, val: league})
-	m, _ = m.Update(result[[]espn.Matchup]{done: true, val: matchups})
+	m, _ := newTestModel().Update(fetched[espn.League]{at: fetchedAt, val: league})
+	m, _ = m.Update(fetched[[]espn.Matchup]{at: fetchedAt, val: matchups})
 	got := view(openTab(m, "Matchups"))
 
 	var rows []string
@@ -268,8 +272,8 @@ func TestMatchupsShowEveryMatchupAndMarkMine(t *testing.T) {
 
 func TestMatchupsShowByeAlone(t *testing.T) {
 	league := espn.League{Teams: []espn.Team{team(1, 1, "Rested Team", "{OTHER}")}}
-	m, _ := newTestModel().Update(result[espn.League]{done: true, val: league})
-	m, _ = m.Update(result[[]espn.Matchup]{done: true, val: []espn.Matchup{{Home: side(1, 42)}}})
+	m, _ := newTestModel().Update(fetched[espn.League]{at: fetchedAt, val: league})
+	m, _ = m.Update(fetched[[]espn.Matchup]{at: fetchedAt, val: []espn.Matchup{{Home: side(1, 42)}}})
 	got := view(openTab(m, "Matchups"))
 
 	if !strings.Contains(got, "Rested Team") || !strings.Contains(got, "42.0") {
@@ -281,7 +285,7 @@ func TestMatchupsShowByeAlone(t *testing.T) {
 }
 
 func TestMatchupsShowLeagueLoadError(t *testing.T) {
-	m, cmd := newTestModel().Update(result[espn.League]{done: true, err: espn.ErrUnauthorized})
+	m, cmd := newTestModel().Update(fetched[espn.League]{at: fetchedAt, err: espn.ErrUnauthorized})
 	if cmd != nil {
 		t.Error("league failed but Update returned a command, want no matchups fetch")
 	}
@@ -310,11 +314,11 @@ func rosterLeague() espn.League {
 
 func rosterPage(t *testing.T, league espn.League, rosters ...espn.TeamRoster) tea.Model {
 	t.Helper()
-	m, cmd := newTestModel().Update(result[espn.League]{done: true, val: league})
+	m, cmd := newTestModel().Update(fetched[espn.League]{at: fetchedAt, val: league})
 	if cmd == nil {
 		t.Fatal("league arrived but no roster fetch started")
 	}
-	m, _ = m.Update(result[[]espn.TeamRoster]{done: true, val: rosters})
+	m, _ = m.Update(fetched[[]espn.TeamRoster]{at: fetchedAt, val: rosters})
 	return openTab(m, "My Roster")
 }
 
@@ -607,7 +611,7 @@ func TestRosterShowsOnlyMyTeam(t *testing.T) {
 }
 
 func TestRosterShowsLeagueError(t *testing.T) {
-	m, _ := newTestModel().Update(result[espn.League]{done: true, err: espn.ErrUnauthorized})
+	m, _ := newTestModel().Update(fetched[espn.League]{at: fetchedAt, err: espn.ErrUnauthorized})
 	got := view(openTab(m, "My Roster"))
 	if !strings.Contains(got, espn.ErrUnauthorized.Error()) || strings.Contains(got, "Loading") {
 		t.Errorf("view = %q, want the league error and no loading line", got)
@@ -638,11 +642,11 @@ func split(id string, avg float64) espn.StatSplit {
 
 func freeAgentsTab(t *testing.T, players ...espn.PoolPlayer) string {
 	t.Helper()
-	m, cmd := newTestModel().Update(result[espn.League]{done: true, val: espn.League{SeasonID: 2027}})
+	m, cmd := newTestModel().Update(fetched[espn.League]{at: fetchedAt, val: espn.League{SeasonID: 2027}})
 	if cmd == nil {
 		t.Fatal("league arrived but no free agents fetch started")
 	}
-	m, _ = m.Update(result[[]espn.PoolPlayer]{done: true, val: players})
+	m, _ = m.Update(fetched[[]espn.PoolPlayer]{at: fetchedAt, val: players})
 	return view(openTab(m, "Free Agents"))
 }
 
@@ -694,8 +698,8 @@ func activityModel(t *testing.T) tea.Model {
 	t.Helper()
 	teams := []espn.Team{team(3, 1, "Third", "{THEM}"), team(myTeam, 2, "Mine", "{ME}"), team(7, 3, "Seventh", "{OTHER}")}
 	teams[0].Abbrev, teams[1].Abbrev, teams[2].Abbrev = "THR", "ME", "SEV"
-	m, _ := newTestModel().Update(result[espn.League]{done: true, val: espn.League{SeasonID: 2027, Teams: teams}})
-	m, _ = m.Update(result[[]espn.PoolPlayer]{done: true, val: []espn.PoolPlayer{freeAgent("Pickup Option", 1, 13, 50)}})
+	m, _ := newTestModel().Update(fetched[espn.League]{at: fetchedAt, val: espn.League{SeasonID: 2027, Teams: teams}})
+	m, _ = m.Update(fetched[[]espn.PoolPlayer]{at: fetchedAt, val: []espn.PoolPlayer{freeAgent("Pickup Option", 1, 13, 50)}})
 	return openTab(m, "Free Agents")
 }
 
@@ -718,10 +722,10 @@ func activityLines(got string) []string {
 
 func TestFreeAgentsShowRecentActivityNewestFirst(t *testing.T) {
 	m := activityModel(t)
-	m, _ = m.Update(result[map[int]string]{done: true, val: map[int]string{
+	m, _ = m.Update(fetched[map[int]string]{at: fetchedAt, val: map[int]string{
 		10: "Added Guy", 11: "Dropped Guy", 12: "Room Maker", 20: "Traded Away", 21: "Traded Back",
 	}})
-	m, _ = m.Update(result[[]espn.Activity]{done: true, val: []espn.Activity{
+	m, _ = m.Update(fetched[[]espn.Activity]{at: fetchedAt, val: []espn.Activity{
 		{Date: jan2 + day, Messages: []espn.ActivityMessage{leg(178, 10, 0, myTeam, 0), leg(179, 11, 0, myTeam, 0)}},
 		{Date: jan2, Messages: []espn.ActivityMessage{leg(244, 20, myTeam, 7, 0), leg(244, 21, 7, myTeam, 0)}},
 		{Date: jan2, Messages: []espn.ActivityMessage{leg(239, 12, 12, -1, 3), leg(180, 99, 0, 42, 0)}},
@@ -746,14 +750,14 @@ func TestFreeAgentsShowRecentActivityNewestFirst(t *testing.T) {
 
 func TestRecentActivityStopsAtTenLines(t *testing.T) {
 	m := activityModel(t)
-	m, _ = m.Update(result[map[int]string]{done: true, val: map[int]string{}})
+	m, _ = m.Update(fetched[map[int]string]{at: fetchedAt, val: map[int]string{}})
 	var activity []espn.Activity
 	for i := range 6 {
 		activity = append(activity, espn.Activity{Date: jan2 - int64(i)*day, Messages: []espn.ActivityMessage{
 			leg(178, i, 0, myTeam, 0), leg(179, i, 0, myTeam, 0),
 		}})
 	}
-	m, _ = m.Update(result[[]espn.Activity]{done: true, val: activity})
+	m, _ = m.Update(fetched[[]espn.Activity]{at: fetchedAt, val: activity})
 	if lines := activityLines(view(m)); len(lines) != 10 {
 		t.Errorf("got %d activity lines, want 10:\n%s", len(lines), strings.Join(lines, "\n"))
 	}
@@ -766,12 +770,12 @@ func TestActivityOrPlayersErrorStillShowsFreeAgents(t *testing.T) {
 		want string
 	}{
 		{"activity failed", []tea.Msg{
-			result[map[int]string]{done: true, val: map[int]string{}},
-			result[[]espn.Activity]{done: true, err: espn.ErrUnauthorized},
+			fetched[map[int]string]{at: fetchedAt, val: map[int]string{}},
+			fetched[[]espn.Activity]{at: fetchedAt, err: espn.ErrUnauthorized},
 		}, "Could not load recent activity"},
 		{"players failed", []tea.Msg{
-			result[map[int]string]{done: true, err: espn.ErrUnauthorized},
-			result[[]espn.Activity]{done: true, val: []espn.Activity{{Date: jan2, Messages: []espn.ActivityMessage{leg(178, 1, 0, myTeam, 0)}}}},
+			fetched[map[int]string]{at: fetchedAt, err: espn.ErrUnauthorized},
+			fetched[[]espn.Activity]{at: fetchedAt, val: []espn.Activity{{Date: jan2, Messages: []espn.ActivityMessage{leg(178, 1, 0, myTeam, 0)}}}},
 		}, "Could not load player names"},
 		{"still loading", nil, "Loading recent activity..."},
 	}
@@ -816,7 +820,7 @@ func scoredToday(s espn.MatchupSide, total float64, points map[string]float64) e
 
 func myMatchupModel(t *testing.T, matchups ...espn.Matchup) tea.Model {
 	t.Helper()
-	m, cmd := newTestModel().Update(result[espn.League]{done: true, val: espn.League{ScoringPeriodID: today, Teams: []espn.Team{
+	m, cmd := newTestModel().Update(fetched[espn.League]{at: fetchedAt, val: espn.League{ScoringPeriodID: today, Teams: []espn.Team{
 		team(1, 1, "Their Team", "{THEM}"),
 		team(myTeam, 2, "My Team", "{ME}"),
 		team(7, 3, "Other Team", "{OTHER}"),
@@ -825,7 +829,7 @@ func myMatchupModel(t *testing.T, matchups ...espn.Matchup) tea.Model {
 	if cmd == nil {
 		t.Fatal("league arrived but no matchups fetch started")
 	}
-	m, _ = m.Update(result[[]espn.Matchup]{done: true, val: matchups})
+	m, _ = m.Update(fetched[[]espn.Matchup]{at: fetchedAt, val: matchups})
 	return openTab(m, "My Matchup")
 }
 
@@ -983,7 +987,7 @@ func TestMyMatchupShowsBye(t *testing.T) {
 }
 
 func TestMyMatchupShowsLeagueError(t *testing.T) {
-	m, _ := newTestModel().Update(result[espn.League]{done: true, err: espn.ErrUnauthorized})
+	m, _ := newTestModel().Update(fetched[espn.League]{at: fetchedAt, err: espn.ErrUnauthorized})
 	got := view(openTab(m, "My Matchup"))
 	if !strings.Contains(got, espn.ErrUnauthorized.Error()) || strings.Contains(got, "Loading") {
 		t.Errorf("view = %q, want the league error and no loading line", got)
