@@ -109,7 +109,7 @@ func highlighted(m tea.Model) string {
 	if match == nil {
 		return ""
 	}
-	return strings.TrimSpace(match[1])
+	return words(match[1])
 }
 
 func headerAndFooter(m tea.Model) (header, footer string) {
@@ -162,7 +162,7 @@ func TestHeaderShowsLeagueAndWeekOnceLoadedIfTheyFit(t *testing.T) {
 			switch {
 			case tc.want && !strings.HasSuffix(header, " Coom League  Week 9 · Day 58 "):
 				t.Errorf("header = %q, want the league and week at the end", header)
-			case !tc.want && !strings.HasSuffix(header, " Standings "):
+			case !tc.want && !strings.HasSuffix(strings.TrimRight(header, " "), " Standings"):
 				t.Errorf("header = %q, want nothing after the tabs", header)
 			}
 			if w := ansi.StringWidth(header); w > appWidth || (tc.want && w != appWidth) {
@@ -468,8 +468,8 @@ func checkFits(t *testing.T, page string, maxLines int) {
 		t.Errorf("page is %d lines, want at most %d:\n%s", len(lines), maxLines, ansi.Strip(page))
 	}
 	for _, line := range lines {
-		if w := ansi.StringWidth(line); w > 100 {
-			t.Errorf("line is %d cells, want at most 100: %q", w, ansi.Strip(line))
+		if w := ansi.StringWidth(line); w > appWidth {
+			t.Errorf("line is %d cells, want at most %d: %q", w, appWidth, ansi.Strip(line))
 		}
 	}
 }
@@ -839,9 +839,9 @@ func awayMatchups() []espn.Matchup {
 	away := scoredToday(lineupSide(myTeam, 843, []espn.RosterEntry{
 		entry(12, "My Bench Guy", "ACTIVE"),
 		entry(0, "My Point Guy", "ACTIVE"),
-		entry(4, "My Center With A Very Long Name", "ACTIVE"),
-	}, map[string]float64{"My Point Guy": 301.5, "My Center With A Very Long Name": 120}),
-		42.5, map[string]float64{"My Point Guy": 12.5, "My Center With A Very Long Name": 30, "My Bench Guy": 4})
+		entry(4, longCenter, "ACTIVE"),
+	}, map[string]float64{"My Point Guy": 301.5, longCenter: 120}),
+		42.5, map[string]float64{"My Point Guy": 12.5, longCenter: 30, "My Bench Guy": 4})
 	home := scoredToday(lineupSide(1, 812.5, []espn.RosterEntry{
 		entry(1, "Their Shooting Guy", "ACTIVE"),
 		entry(0, "Their Point Guy", "ACTIVE"),
@@ -885,15 +885,18 @@ func checkScores(t *testing.T, got, mode string, header []string, rows [][2]stri
 	}
 }
 
+// longCenter is too long for the name column, so the lineup cuts it.
+const longCenter = "My Center With A Very Long Name That Runs Past Every Column"
+
 var (
 	todayRows = [][2]string{
 		{"PG My Point Guy 12.5", "PG Their Point Guy 20.0"},
-		{"C My Center With A Very Long 30.0", "SG Their Shooting Guy 7.5"},
+		{words(fmt.Sprintf("C %.*s 30.0", nameWidth, longCenter)), "SG Their Shooting Guy 7.5"},
 		{"BE My Bench Guy 4.0", ""},
 	}
 	weekRows = [][2]string{
 		{"PG My Point Guy 301.5", "PG Their Point Guy 200.0"},
-		{"C My Center With A Very Long 120.0", "SG Their Shooting Guy 99.5"},
+		{words(fmt.Sprintf("C %.*s 120.0", nameWidth, longCenter)), "SG Their Shooting Guy 99.5"},
 		{"BE My Bench Guy -", ""},
 	}
 	awayHeader    = []string{"My Team vs Their Team", "Week 843.0 - 812.5", "Today 42.5 - 27.5"}
@@ -919,8 +922,8 @@ func TestMyMatchupShowsTodayWithMyTeamOnTheLeftWhenAway(t *testing.T) {
 		t.Errorf("a matchup I am not in is showing:\n%s", got)
 	}
 	for _, line := range strings.Split(got, "\n") {
-		if n := len([]rune(line)); n > 100 {
-			t.Errorf("line is %d columns, want at most 100: %q", n, line)
+		if n := len([]rune(line)); n > appWidth {
+			t.Errorf("line is %d columns, want at most %d: %q", n, appWidth, line)
 		}
 	}
 }

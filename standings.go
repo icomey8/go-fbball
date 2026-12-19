@@ -28,14 +28,14 @@ func myTeamID(league espn.League, swid string) int {
 
 func renderStandings(teams []espn.Team, myID int) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "  %-4s %-26s %-7s %5s %8s %8s  %s\n", "Seed", "Team", "W-L-T", "GB", "PF", "PA", "Streak")
+	fmt.Fprintf(&b, "  %-4s   %-30s   %-7s   %5s   %8s   %8s   %s\n", "Seed", "Team", "W-L-T", "GB", "PF", "PA", "Streak")
 	for _, t := range teams {
 		marker := " "
 		if t.ID == myID {
 			marker = ">"
 		}
 		r := t.Record.Overall
-		fmt.Fprintf(&b, "%s %-4d %-26s %-7s %5.1f %8.1f %8.1f  %s\n",
+		fmt.Fprintf(&b, "%s %-4d   %-30s   %-7s   %5.1f   %8.1f   %8.1f   %s\n",
 			marker, t.PlayoffSeed, t.Name,
 			fmt.Sprintf("%d-%d-%d", r.Wins, r.Losses, r.Ties),
 			r.GamesBack, r.PointsFor, r.PointsAgainst, streak(r))

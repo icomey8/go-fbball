@@ -31,7 +31,7 @@ func viewFreeAgents(m model) string {
 
 func renderFreeAgents(players []espn.PoolPlayer, seasonSplit string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%-26s %-3s %-4s %6s %6s\n", "Player", "Pos", "Team", "Own", "Avg")
+	fmt.Fprintf(&b, "%-30s   %-3s   %-4s   %6s   %6s\n", "Player", "Pos", "Team", "Own", "Avg")
 	for _, pp := range players {
 		p := pp.Player
 		avg := "-"
@@ -39,7 +39,7 @@ func renderFreeAgents(players []espn.PoolPlayer, seasonSplit string) string {
 			avg = oneDecimal(a)
 		}
 		own := fmt.Sprintf("%.1f%%", p.Ownership.PercentOwned)
-		fmt.Fprintf(&b, "%-26s %-3s %-4s %6s %6s\n", p.FullName, espn.Positions[p.DefaultPositionID], espn.ProTeams[p.ProTeamID], own, avg)
+		fmt.Fprintf(&b, "%-30s   %-3s   %-4s   %6s   %6s\n", p.FullName, espn.Positions[p.DefaultPositionID], espn.ProTeams[p.ProTeamID], own, avg)
 	}
 	return b.String()
 }
@@ -56,7 +56,7 @@ func renderActivity(activity []espn.Activity, teams []espn.Team, names map[int]s
 				name = "-"
 			}
 			team := teamAbbrev(teams, msg.TeamID())
-			lines = append(lines, fmt.Sprintf("%-6s  %-4s  %-7s  %s\n", date, team, espn.ActivityTypes[msg.MessageTypeID], name))
+			lines = append(lines, fmt.Sprintf("%-6s   %-4s   %-7s   %s\n", date, team, espn.ActivityTypes[msg.MessageTypeID], name))
 		}
 	}
 	if len(lines) > activityRows {

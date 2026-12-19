@@ -172,16 +172,16 @@ var (
 )
 
 // appWidth is the width of the widest page, the My Roster box.
-const appWidth = 100
+const appWidth = 120
 
 func (m model) View() tea.View {
 	pills := make([]string, len(tabs))
 	for i, t := range tabs {
 		n := strconv.Itoa(i + 1)
 		if i == m.activeTab {
-			pills[i] = activeTabStyle.Render(" " + n + " " + t.title + " ")
+			pills[i] = activeTabStyle.Render("  " + n + "  " + t.title + "  ")
 		} else {
-			pills[i] = tabNumberStyle.Render(" "+n) + tabTitleStyle.Render(" "+t.title+" ")
+			pills[i] = tabNumberStyle.Render("  "+n) + tabTitleStyle.Render("  "+t.title+"  ")
 		}
 	}
 	header := strings.Join(pills, "")
