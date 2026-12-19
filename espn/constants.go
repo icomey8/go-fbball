@@ -2,11 +2,16 @@ package espn
 
 import "strconv"
 
+const (
+	SlotBench = 12
+	SlotIR    = 13
+)
+
 // LineupSlots names a RosterEntry.LineupSlotID or a Player.EligibleSlots entry.
 var LineupSlots = map[int]string{
 	0: "PG", 1: "SG", 2: "SF", 3: "PF", 4: "C",
 	5: "G", 6: "F", 7: "SG/SF", 8: "G/F", 9: "PF/C", 10: "F/C",
-	11: "UT", 12: "BE", 13: "IR", 14: "", 15: "Rookie",
+	11: "UT", SlotBench: "BE", SlotIR: "IR", 14: "", 15: "Rookie",
 }
 
 // Positions names a Player.DefaultPositionID. It is LineupSlots shifted by
@@ -62,13 +67,15 @@ var StatSplits = map[string]string{
 	SplitGame:             "game",
 }
 
+const InjuryOut = "OUT"
+
 // InjuryStatuses gives a short label for a Player.InjuryStatus. Roster
 // entries also carry "NORMAL", which means healthy.
 var InjuryStatuses = map[string]string{
 	"ACTIVE":     "",
 	"NORMAL":     "",
 	"DAY_TO_DAY": "DTD",
-	"OUT":        "OUT",
+	InjuryOut:    "OUT",
 	"SUSPENSION": "SUSP",
 }
 

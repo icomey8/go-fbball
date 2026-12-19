@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/ansi/kitty"
 )
 
 //go:embed badges/*.png
@@ -19,24 +21,21 @@ var badgeIDs = map[string]int{
 	"F": 206, "C": 207, "UT": 208, "BE": 209, "IR": 210,
 }
 
+const kittyQueryID = 31
+
 // kittyQuery asks the terminal to check a 1x1 test image without keeping it.
 // Terminals without Kitty graphics ignore it.
-const (
-	kittyQueryID = 31
-	kittyQuery   = "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\"
-)
+var kittyQuery = ansi.KittyGraphics([]byte("AAAA"), (&kitty.Options{
+	Action: kitty.Query, ID: kittyQueryID, Format: kitty.RGB, ImageWidth: 1, ImageHeight: 1,
+}).Options()...)
 
 func kittyGraphicsOK(msg uv.KittyGraphicsEvent) bool {
 	return msg.Options.ID == kittyQueryID && string(msg.Payload) == "OK"
 }
 
-// badgeTransmission is the escape codes that send every badge to the
-// terminal as a virtual placement (U=1), sized to 3 cells by 1 row, with
-// replies turned off (q=2). The terminal keeps the images until it exits.
-// Kitty takes the base64 PNG in chunks of at most 4096 bytes, with m=1 on
-// every chunk but the last.
+// Kitty takes the base64 PNG in chunks of at most kitty.MaxChunkSize bytes,
+// with m=1 on every chunk but the last.
 func badgeTransmission() string {
-	const chunkSize = 4096
 	var b strings.Builder
 	for slot, id := range badgeIDs {
 		png, err := badgePNGs.ReadFile("badges/" + slot + ".png")
@@ -44,36 +43,36 @@ func badgeTransmission() string {
 			panic(err)
 		}
 		data := base64.StdEncoding.EncodeToString(png)
-		for start := 0; start < len(data); start += chunkSize {
-			end := min(start+chunkSize, len(data))
+		for start := 0; start < len(data); start += kitty.MaxChunkSize {
+			end := min(start+kitty.MaxChunkSize, len(data))
+			var opts []string
+			if start == 0 {
+				opts = (&kitty.Options{
+					Action: kitty.TransmitAndPut, VirtualPlacement: true, Format: kitty.PNG,
+					ID: id, Columns: 3, Rows: 1, Quiet: 2,
+				}).Options()
+			}
 			more := 0
 			if end < len(data) {
 				more = 1
 			}
-			b.WriteString("\x1b_G")
-			if start == 0 {
-				fmt.Fprintf(&b, "a=T,U=1,f=100,t=d,i=%d,c=3,r=1,q=2,", id)
-			}
-			fmt.Fprintf(&b, "m=%d;%s\x1b\\", more, data[start:end])
+			b.WriteString(ansi.KittyGraphics([]byte(data[start:end]), append(opts, fmt.Sprintf("m=%d", more))...))
 		}
 	}
 	return b.String()
 }
 
-// Each placeholder cell is U+10EEEE followed by two diacritics: the first
-// says row 0 of the image, the second which of its 3 columns.
 func badge(slot string) (string, bool) {
 	id, ok := badgeIDs[slot]
 	if !ok {
 		return "", false
 	}
-	const placeholder, row0 = "\U0010EEEE", "\u0305"
-	columns := []string{"\u0305", "\u030D", "\u030E"}
-	var b strings.Builder
-	fmt.Fprintf(&b, "\x1b[38;5;%dm", id)
-	for _, column := range columns {
-		b.WriteString(placeholder + row0 + column)
+	var cells strings.Builder
+	for column := range 3 {
+		cells.WriteRune(kitty.Placeholder)
+		cells.WriteRune(kitty.Diacritic(0))
+		cells.WriteRune(kitty.Diacritic(column))
 	}
-	b.WriteString("\x1b[39m")
-	return b.String(), true
+	style := ansi.Style{}.ForegroundColor(ansi.IndexedColor(id))
+	return style.String() + cells.String() + ansi.Style{}.DefaultForegroundColor().String(), true
 }

@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"image/png"
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -14,30 +13,26 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/ansi/kitty"
-
-	"fbball_tui/espn"
 )
 
-var kittyOK = uv.KittyGraphicsEvent{Options: kitty.Options{ID: kittyQueryID}, Payload: []byte("OK")}
-
-func badgeRosterModel() tea.Model {
-	m, _ := newTestModel().Update(result[espn.League]{done: true, val: rosterLeague()})
-	m, _ = m.Update(result[[]espn.TeamRoster]{done: true, val: []espn.TeamRoster{myRoster(
+func badgeRosterModel(t *testing.T) tea.Model {
+	return rosterPage(t, rosterLeague(), myRoster(
 		rostered(0, "Point Guy", "ACTIVE"),
 		rostered(8, "Wing Guy", "ACTIVE"),
 		rostered(12, "Bench Guy", "ACTIVE"),
-	)}})
-	return openTab(m, "My Roster")
+	))
 }
 
+var kittyOK = uv.KittyGraphicsEvent{Options: kitty.Options{ID: kittyQueryID}, Payload: []byte("OK")}
+
 func TestKittyReplyTurnsOnSlotBadges(t *testing.T) {
-	text := badgeRosterModel()
+	text := badgeRosterModel(t)
 	withBadges, cmd := text.Update(kittyOK)
 	if cmd == nil {
 		t.Fatal("Kitty answered OK but no badges were sent")
 	}
 	if _, ok := cmd().(tea.RawMsg); !ok {
-		t.Fatalf("command sent %T, want a tea.RawMsg with the badges", cmd())
+		t.Fatal("command did not send a tea.RawMsg with the badges")
 	}
 	if _, again := withBadges.Update(kittyOK); again != nil {
 		t.Error("a second OK sent the badges again, want them sent once")
@@ -69,7 +64,7 @@ func TestOtherKittyRepliesKeepTextSlots(t *testing.T) {
 		"error":    {Options: kitty.Options{ID: kittyQueryID}, Payload: []byte("ENOTSUPPORTED:no graphics")},
 		"other id": {Options: kitty.Options{ID: 7}, Payload: []byte("OK")},
 	} {
-		m, cmd := badgeRosterModel().Update(reply)
+		m, cmd := badgeRosterModel(t).Update(reply)
 		if cmd != nil {
 			t.Errorf("%s: reply %+v sent badges, want none", name, reply)
 		}
@@ -87,11 +82,15 @@ func TestBadgeTransmissionSendsEveryBadgeAsAPNG(t *testing.T) {
 		if len(chunk) > 4096 {
 			t.Errorf("chunk of %d bytes, Kitty takes at most 4096", len(chunk))
 		}
-		if i := strings.Index(control, "i="); i >= 0 {
-			if !strings.HasPrefix(control, "a=T,U=1,f=100,t=d,") || !strings.Contains(control, "c=3,r=1") {
-				t.Errorf("first chunk control %q, want a 3x1 virtual placement of a PNG", control)
+		var opts kitty.Options
+		if err := opts.UnmarshalText([]byte(control)); err != nil {
+			t.Fatalf("control %q: %v", control, err)
+		}
+		if opts.ID != 0 {
+			if opts.Action != kitty.TransmitAndPut || !opts.VirtualPlacement || opts.Format != kitty.PNG || opts.Columns != 3 || opts.Rows != 1 {
+				t.Errorf("first chunk options %+v, want a 3x1 virtual placement of a PNG", opts)
 			}
-			id, _ = strconv.Atoi(strings.Split(control[i+2:], ",")[0])
+			id = opts.ID
 		}
 		images[id] += chunk
 	}

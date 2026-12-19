@@ -40,6 +40,7 @@ type rosterRow struct {
 	section      section
 	name         string
 	status       string
+	out          bool
 	avg          float64
 	hasAvg       bool
 	today        float64
@@ -52,18 +53,18 @@ func rosterRows(entries []espn.RosterEntry, season, scoringPeriod int) []rosterR
 	var rows []rosterRow
 	for _, e := range byLineupSlot(entries) {
 		p := e.PlayerPoolEntry.Player
-		r := rosterRow{slot: espn.LineupSlots[e.LineupSlotID], name: p.FullName}
-		switch r.slot {
-		case "BE":
+		r := rosterRow{
+			slot:   espn.LineupSlots[e.LineupSlotID],
+			name:   p.FullName,
+			status: p.InjuryLabel(),
+			out:    p.InjuryStatus == espn.InjuryOut,
+		}
+		switch e.LineupSlotID {
+		case espn.SlotBench:
 			r.section = bench
-		case "IR":
+		case espn.SlotIR:
 			r.section = ir
 		}
-		status, ok := espn.InjuryStatuses[p.InjuryStatus]
-		if !ok {
-			status = p.InjuryStatus
-		}
-		r.status = status
 		r.avg, r.hasAvg = p.Average(espn.SplitID(espn.SplitSeasonTotal, season))
 		r.l7, r.hasL7 = p.Average(espn.SplitID(espn.SplitLast7, season))
 		r.l15, _ = p.Average(espn.SplitID(espn.SplitLast15, season))
@@ -72,10 +73,6 @@ func rosterRows(entries []espn.RosterEntry, season, scoringPeriod int) []rosterR
 		rows = append(rows, r)
 	}
 	return rows
-}
-
-func (r rosterRow) injuredStarter() bool {
-	return r.section == starters && r.status != ""
 }
 
 func byLineupSlot(entries []espn.RosterEntry) []espn.RosterEntry {
@@ -99,7 +96,6 @@ var slotStyles = func() map[string]lipgloss.Style {
 
 var (
 	faint = lipgloss.NewStyle().Faint(true)
-	bold  = lipgloss.NewStyle().Bold(true)
 	red   = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
 	green = lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
 	amber = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
@@ -119,6 +115,13 @@ const (
 	leftWidth  = 44
 	rightWidth = 45
 	margin     = "  "
+
+	slotCellWidth   = 3
+	slotGap         = "  "
+	lineupNameWidth = 20
+	statusWidth     = 5
+	numberWidth     = 7
+	panelNameWidth  = 16
 )
 
 func renderRoster(rows []rosterRow, badges bool) string {
@@ -126,7 +129,7 @@ func renderRoster(rows []rosterRow, badges bool) string {
 }
 
 func lineupLines(rows []rosterRow, badges bool) []string {
-	lines := []string{fmt.Sprintf("%30s%7s%7s", "", "Avg", "Today")}
+	lines := []string{fmt.Sprintf("%*s%*s%*s", slotCellWidth+len(slotGap)+lineupNameWidth+statusWidth, "", numberWidth, "Avg", numberWidth, "Today")}
 	labels := map[section]string{bench: "Bench", ir: "Injured reserve"}
 	current := starters
 	for _, r := range rows {
@@ -136,7 +139,7 @@ func lineupLines(rows []rosterRow, badges bool) []string {
 			lines = append(lines, "", label+" "+faint.Render(strings.Repeat("┄", leftWidth-len(label)-1)))
 		}
 		nameStyle := lipgloss.NewStyle()
-		if r.injuredStarter() {
+		if r.section == starters && r.status != "" {
 			nameStyle = red.Bold(true)
 		}
 		avg, today := "-", "-"
@@ -146,10 +149,10 @@ func lineupLines(rows []rosterRow, badges bool) []string {
 		if r.playing {
 			today = fmt.Sprintf("%g", r.today)
 		}
-		lines = append(lines, slotCell(r.slot, badges)+"  "+
-			nameStyle.Render(fmt.Sprintf("%-20s", shorten(r.name, 20)))+
-			statusStyle(r.status).Render(fmt.Sprintf("%-5.5s", r.status))+
-			fmt.Sprintf("%7s%7s", avg, today))
+		lines = append(lines, slotCell(r.slot, badges)+slotGap+
+			nameStyle.Render(fmt.Sprintf("%-*s", lineupNameWidth, shorten(r.name, lineupNameWidth)))+
+			statusStyle(r.status).Render(fmt.Sprintf("%-*.*s", statusWidth, statusWidth, r.status))+
+			fmt.Sprintf("%*s%*s", numberWidth, avg, numberWidth, today))
 	}
 	return lines
 }
@@ -158,25 +161,28 @@ func slotCell(slot string, badges bool) string {
 	if b, ok := badge(slot); badges && ok {
 		return b
 	}
-	return slotStyles[slot].Render(fmt.Sprintf("%-3s", slot))
+	return slotLabel(slot, slotCellWidth)
 }
 
-// ESPN sends an OUT player a 0-point game split for his team's game today.
+func slotLabel(slot string, width int) string {
+	return slotStyles[slot].Render(fmt.Sprintf("%-*s", width, slot))
+}
+
 func tonightLines(rows []rosterRow) []string {
 	var lines []string
 	var total float64
 	for _, r := range rows {
-		if r.section != starters || !r.playing || r.status == "OUT" {
+		if r.section != starters || !r.playing || r.out {
 			continue
 		}
 		total += r.today
 		bar, share := meter(r.today, r.avg)
-		lines = append(lines, fmt.Sprintf("%-16s %3g  %s %4s", shorten(r.name, 16), r.today, bar, share))
+		lines = append(lines, fmt.Sprintf("%-*s %3g  %s %4s", panelNameWidth, shorten(r.name, panelNameWidth), r.today, bar, share))
 	}
 	if len(lines) == 0 {
 		return []string{"No starters playing yet"}
 	}
-	return append(lines, "", fmt.Sprintf("%-16s %3g", "Starters tonight", total)+faint.Render("   meter: pts vs avg"))
+	return append(lines, "", fmt.Sprintf("%-*s %3g", panelNameWidth, "Starters tonight", total)+faint.Render("   meter: pts vs avg"))
 }
 
 const (
@@ -217,8 +223,8 @@ func hotColdLines(rows []rosterRow) []string {
 		if diff < 0 {
 			arrow = red.Render("▼")
 		}
-		lines = append(lines, fmt.Sprintf("%s %-16s %+7.1f  %s  L7 %s",
-			arrow, shorten(r.name, 16), diff, sparkline(r.avg, r.l30, r.l15, r.l7), oneDecimal(r.l7)))
+		lines = append(lines, fmt.Sprintf("%s %-*s %+7.1f  %s  L7 %s",
+			arrow, panelNameWidth, shorten(r.name, panelNameWidth), diff, sparkline(r.avg, r.l30, r.l15, r.l7), oneDecimal(r.l7)))
 	}
 	return lines
 }
@@ -253,7 +259,9 @@ func shorten(name string, width int) string {
 
 func box(lineup, tonight, hotCold []string) string {
 	border := faint.Render("│")
-	rightSide := func(line string) string { return border + margin + pad(line, rightWidth) + margin + border }
+	rightSide := func(line string) string {
+		return border + margin + lipgloss.PlaceHorizontal(rightWidth, lipgloss.Left, line) + margin + border
+	}
 
 	left := append([]string{""}, lineup...)
 	right := []string{rightSide("")}
@@ -275,7 +283,7 @@ func box(lineup, tonight, hotCold []string) string {
 	var b strings.Builder
 	b.WriteString(faint.Render("╭") + title("Lineup", span(leftWidth)) + faint.Render("┬") + title("Tonight", span(rightWidth)) + faint.Render("╮") + "\n")
 	for i := range left {
-		b.WriteString(border + margin + pad(left[i], leftWidth) + margin + right[i] + "\n")
+		b.WriteString(border + margin + lipgloss.PlaceHorizontal(leftWidth, lipgloss.Left, left[i]) + margin + right[i] + "\n")
 	}
 	b.WriteString(faint.Render("╰"+strings.Repeat("─", span(leftWidth))+"┴"+strings.Repeat("─", span(rightWidth))+"╯") + "\n")
 	return b.String()
@@ -285,8 +293,4 @@ func span(width int) int { return width + 2*len(margin) }
 
 func title(name string, width int) string {
 	return faint.Render("─ ") + name + " " + faint.Render(strings.Repeat("─", width-3-lipgloss.Width(name)))
-}
-
-func pad(line string, width int) string {
-	return line + strings.Repeat(" ", max(0, width-lipgloss.Width(line)))
 }

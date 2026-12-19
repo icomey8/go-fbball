@@ -146,7 +146,8 @@ func (p Player) Average(splitID string) (avg float64, ok bool) {
 // GamePoints is the player's fantasy points in his game on this scoring
 // period (day). ok is false when he has no game that day, or it has not
 // started: ESPN adds the split at tip-off, and it keeps sending his latest
-// game, so a split from another day means no game today.
+// game, so a split from another day means no game today. A player who is
+// OUT still gets a 0-point split for his team's game.
 func (p Player) GamePoints(scoringPeriod int) (pts float64, ok bool) {
 	for _, s := range p.Stats {
 		if strings.HasPrefix(s.ID, SplitGame) && s.ScoringPeriodID == scoringPeriod {
@@ -154,6 +155,14 @@ func (p Player) GamePoints(scoringPeriod int) (pts float64, ok bool) {
 		}
 	}
 	return 0, false
+}
+
+// InjuryLabel is the short label for his injury status, "" when healthy.
+func (p Player) InjuryLabel() string {
+	if label, ok := InjuryStatuses[p.InjuryStatus]; ok {
+		return label
+	}
+	return p.InjuryStatus
 }
 
 type Ownership struct {
