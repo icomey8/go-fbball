@@ -129,6 +129,19 @@ type Player struct {
 	Stats             []StatSplit `json:"stats"`
 }
 
+// Average is the player's fantasy points per game in the split with this
+// id, such as SplitID(SplitLast7, 2027). ok is false when he has no such
+// split or played no games in it: ESPN sends a window with no games as a
+// split with no stats and no average.
+func (p Player) Average(splitID string) (avg float64, ok bool) {
+	for _, s := range p.Stats {
+		if s.ID == splitID {
+			return s.AppliedAverage, len(s.Stats) > 0
+		}
+	}
+	return 0, false
+}
+
 type Ownership struct {
 	PercentOwned   float64 `json:"percentOwned"`
 	PercentStarted float64 `json:"percentStarted"`

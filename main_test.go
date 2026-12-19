@@ -343,7 +343,10 @@ func freeAgent(name string, pos, proTeam int, owned float64, splits ...espn.Stat
 	}}
 }
 
-func split(id string, avg float64) espn.StatSplit { return espn.StatSplit{ID: id, AppliedAverage: avg} }
+// split is a split with at least one game played (stat 42 is GP).
+func split(id string, avg float64) espn.StatSplit {
+	return espn.StatSplit{ID: id, AppliedAverage: avg, Stats: espn.StatLine{42: 1}}
+}
 
 func freeAgentsTab(t *testing.T, players ...espn.PoolPlayer) string {
 	t.Helper()
@@ -373,11 +376,16 @@ func TestFreeAgentsListInGivenOrderWithSeasonAverage(t *testing.T) {
 	}
 }
 
-func TestFreeAgentWithoutSeasonSplitShowsDash(t *testing.T) {
-	got := freeAgentsTab(t, freeAgent("Rookie Guy", 3, 9, 1.0, split("002026", 20), split("102027", 15)))
-	row := strings.Fields(lineWith(got, "Rookie Guy"))
-	if len(row) == 0 || row[len(row)-1] != "-" {
-		t.Errorf("row = %v, want the average column to be -", row)
+func TestFreeAgentWithoutSeasonGamesShowsDash(t *testing.T) {
+	got := freeAgentsTab(t,
+		freeAgent("Rookie Guy", 3, 9, 1.0, split("002026", 20), split("102027", 15)),
+		freeAgent("Sidelined Guy", 3, 9, 1.0, espn.StatSplit{ID: "002027"}),
+	)
+	for _, name := range []string{"Rookie Guy", "Sidelined Guy"} {
+		row := strings.Fields(lineWith(got, name))
+		if len(row) == 0 || row[len(row)-1] != "-" {
+			t.Errorf("row = %v, want the average column to be -", row)
+		}
 	}
 }
 

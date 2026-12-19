@@ -38,10 +38,15 @@ var StatNames = map[int]string{
 const (
 	SplitSeasonTotal      = "00"
 	SplitSeasonProjection = "10"
+	SplitLast7            = "01"
+	SplitLast15           = "02"
+	SplitLast30           = "03"
+	SplitGame             = "05"
 )
 
-// SplitID is the StatSplit.ID of a season-long split, such as
-// SplitID(SplitSeasonTotal, 2027) == "002027".
+// SplitID is the StatSplit.ID of a season or last-N-days split, such as
+// SplitID(SplitSeasonTotal, 2027) == "002027". A SplitGame id ends in a game
+// id instead of the season.
 func SplitID(prefix string, season int) string {
 	return prefix + strconv.Itoa(season)
 }
@@ -51,10 +56,10 @@ func SplitID(prefix string, season int) string {
 var StatSplits = map[string]string{
 	SplitSeasonTotal:      "total",
 	SplitSeasonProjection: "projected",
-	"01":                  "last_7",
-	"02":                  "last_15",
-	"03":                  "last_30",
-	"05":                  "game",
+	SplitLast7:            "last_7",
+	SplitLast15:           "last_15",
+	SplitLast30:           "last_30",
+	SplitGame:             "game",
 }
 
 // InjuryStatuses gives a short label for a Player.InjuryStatus. Roster
@@ -63,7 +68,7 @@ var InjuryStatuses = map[string]string{
 	"ACTIVE":     "",
 	"NORMAL":     "",
 	"DAY_TO_DAY": "DTD",
-	"OUT":        "O",
+	"OUT":        "OUT",
 	"SUSPENSION": "SUSP",
 }
 
