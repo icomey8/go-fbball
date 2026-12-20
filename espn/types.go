@@ -3,6 +3,7 @@ package espn
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -190,7 +191,27 @@ type StatSplit struct {
 // it decodes as +Inf.
 type StatLine map[int]float64
 
+// MarshalJSON writes +Inf back as a string, as ESPN sends it, because JSON
+// numbers cannot hold it.
+func (s StatLine) MarshalJSON() ([]byte, error) {
+	if s == nil {
+		return []byte("null"), nil
+	}
+	out := make(map[int]any, len(s))
+	for id, f := range s {
+		if math.IsInf(f, 0) || math.IsNaN(f) {
+			out[id] = strconv.FormatFloat(f, 'g', -1, 64)
+		} else {
+			out[id] = f
+		}
+	}
+	return json.Marshal(out)
+}
+
 func (s *StatLine) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		return nil
+	}
 	var raw map[int]json.RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
