@@ -254,7 +254,7 @@ func rowCells(r rosterRow, look rowLook) string {
 		if look.role == roleTarget {
 			style = lipgloss.NewStyle()
 		}
-		return cellStyle(style, look).Render(fmt.Sprintf("%-*s", lineupNameWidth, "Empty"))
+		return padRight(cellStyle(style, look), "Empty", lineupNameWidth)
 	}
 	nameStyle := lipgloss.NewStyle()
 	if r.section == starters && r.status != "" {
@@ -272,9 +272,15 @@ func rowCells(r rosterRow, look rowLook) string {
 	if look.role == roleBlocked {
 		rest, numbers = faint, faint
 	}
-	return cellStyle(nameStyle, look).Render(fmt.Sprintf("%-*s", lineupNameWidth, shorten(r.name, lineupNameWidth))) +
+	return padRight(cellStyle(nameStyle, look), shorten(r.name, lineupNameWidth), lineupNameWidth) +
 		rest.Render(fmt.Sprintf("%-*.*s", statusWidth, statusWidth, r.status)) +
 		numbers.Render(fmt.Sprintf("%*s%*s", numberWidth, avg, numberWidth, today))
+}
+
+// padRight styles text and pads it to width unstyled, so a highlight
+// stops where the text does.
+func padRight(style lipgloss.Style, text string, width int) string {
+	return style.Render(text) + strings.Repeat(" ", max(0, width-utf8.RuneCountInString(text)))
 }
 
 func slotCell(slot string, badges bool) string {

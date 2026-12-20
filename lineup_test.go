@@ -265,10 +265,7 @@ func TestSwapAndMoveToTheBench(t *testing.T) {
 	for range 10 {
 		m = press(m, downKey)
 	}
-	m = press(m, enterKey)
-	for range 10 {
-		m = press(m, upKey)
-	}
+	m = press(m, enterKey, upKey, upKey, upKey, upKey, upKey)
 	if got := cursorText(m); got != "Two Guard" {
 		t.Fatalf("cursor on %q, want Two Guard", got)
 	}
@@ -279,7 +276,7 @@ func TestSwapAndMoveToTheBench(t *testing.T) {
 	cmd()
 
 	m = press(lineupPage(t, srv), downKey, downKey, downKey, downKey, enterKey)
-	m = press(m, downKey, downKey, downKey, downKey, downKey, downKey)
+	m = press(m, downKey, downKey, downKey)
 	if got := cursorText(m); got != "Bench" {
 		t.Fatalf("holding Big Man, cursor on %q, want the Bench label", got)
 	}
@@ -341,15 +338,25 @@ func TestHoldingMarksThePlayerAndFadesSlotsHeCantTake(t *testing.T) {
 		t.Error("want the empty G slot, where a guard can go, drawn plain, and the empty SF slot faint")
 	}
 
-	m, cmd := pressAll(m, downKey, downKey, downKey, downKey, enterKey)
-	if got := cursorText(m); got != "Big Man" {
-		t.Fatalf("cursor on %q, want Big Man", got)
+	// The cursor jumps over slots he can't take: Big Man, the empty SF, PF
+	// and F, Wing Guy, and Locked Big.
+	var path []string
+	for range 9 {
+		m = press(m, downKey)
+		path = append(path, cursorText(m))
 	}
-	if cmd != nil || len(espnSrv.moves) != 0 {
-		t.Error("enter on a slot he can't take sent a move")
+	want := []string{"Two Guard", "Empty", "Empty", "Empty", "Bench", "Bench Guard", "Empty", "Empty", "Empty"}
+	if !reflect.DeepEqual(path, want) {
+		t.Errorf("holding Point Guy, down stops on %q, want %q", path, want)
 	}
-	if got := heldName(m); got != "Point Guy" {
-		t.Errorf("after enter on an illegal slot, held is %q, want Point Guy still", got)
+	for range 9 {
+		m = press(m, upKey)
+	}
+	if got := cursorText(m); got != "Point Guy" {
+		t.Errorf("holding Point Guy, up from the bottom ends on %q, want his own row", got)
+	}
+	if len(espnSrv.moves) != 0 {
+		t.Error("moving the cursor sent a move")
 	}
 }
 
@@ -414,5 +421,14 @@ func TestRosterFooterAddsLineupKeysAndFits(t *testing.T) {
 	_, footer = headerAndFooter(openTab(m, "Standings"))
 	if got, want := words(footer), "tab next 1-5 jump r refresh q quit"; got != want {
 		t.Errorf("Standings footer = %q, want %q", got, want)
+	}
+}
+
+func TestCursorHighlightEndsWithTheName(t *testing.T) {
+	_, srv := newESPNServer(t, 200, executed)
+	m := lineupPage(t, srv)
+	match := regexp.MustCompile(`48;2;245;135;59m([^\x1b]*)`).FindAllStringSubmatch(m.View().Content, -1)
+	if len(match) < 2 || match[1][1] != "Point Guy" {
+		t.Errorf("highlighted text = %q, want exactly \"Point Guy\"", match[1][1])
 	}
 }

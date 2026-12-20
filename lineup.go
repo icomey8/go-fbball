@@ -57,11 +57,22 @@ func (e lineupEdit) at(rows []rosterRow) int {
 	return i
 }
 
-// nextRow is the row one up (delta -1) or one down (delta 1) from the
-// cursor, skipping rows it can't stop on.
+// nextRow is the next row up (delta -1) or down (delta 1) from the cursor
+// that it can stop on: any player or empty starter slot while browsing, and
+// while holding only the held player's row and the slots he can go to.
 func (e lineupEdit) nextRow(rows []rosterRow, delta int) int {
+	h := e.heldRow(rows)
 	for i := e.at(rows) + delta; i >= 0 && i < len(rows); i += delta {
-		if e.step == holding || !openSeat(rows[i]) {
+		if e.step != holding {
+			if !openSeat(rows[i]) {
+				return i
+			}
+			continue
+		}
+		if h < 0 || i == h {
+			return i
+		}
+		if _, legal := lineupMoves(rows[h], rows[i]); legal {
 			return i
 		}
 	}
