@@ -158,10 +158,14 @@ func (m model) save() tea.Cmd {
 
 var refreshLineStyle = lipgloss.NewStyle().Foreground(dim)
 
-// status is the line under the tab bar: the error while a fetch has
-// failed, the snapshot's age while live data is on its way to replace it,
-// and otherwise empty. Later rounds replace live data, so they show nothing.
+// status is the line under the tab bar: a lineup move's status, the error
+// while a fetch has failed, the snapshot's age while live data is on its
+// way to replace it, and otherwise empty. Later rounds replace live data,
+// so they show nothing.
 func (m model) status(now time.Time) string {
+	if s := m.edit.status(); s != "" {
+		return s
+	}
 	fromSnapshot := false
 	for _, s := range m.stamps() {
 		if s.err != nil {
