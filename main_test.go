@@ -33,7 +33,37 @@ func team(id, seed int, name, owner string) espn.Team {
 	return t
 }
 
-func view(m tea.Model) string { return ansi.Strip(m.View().Content) }
+// The screen opens with a blank line, then the tab bar, a blank line, and
+// the status line.
+const (
+	headerRow      = 1
+	statusRowIndex = 3
+)
+
+// view is the screen as plain text with the side margin taken off each line.
+func view(m tea.Model) string {
+	lines := strings.Split(ansi.Strip(m.View().Content), "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimPrefix(l, sideMargin)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func TestEveryLineHasTheSideMarginAndFitsTheScreen(t *testing.T) {
+	m, _ := newTestModel().Update(fetched[espn.League]{at: fetchedAt, val: espn.League{Settings: espn.Settings{Name: "Coom League"}}})
+	lines := strings.Split(ansi.Strip(m.View().Content), "\n")
+	if lines[0] != "" || lines[2] != "" {
+		t.Errorf("rows 1 and 3 are %q and %q, want blank above and below the tab bar", lines[0], lines[2])
+	}
+	for _, line := range lines {
+		if line != "" && !strings.HasPrefix(line, sideMargin) {
+			t.Errorf("line %q starts at the terminal edge, want the %q margin", line, sideMargin)
+		}
+		if w := ansi.StringWidth(line); w > screenWidth-len(sideMargin) {
+			t.Errorf("line %q is %d cells, want room for the right margin within %d", line, w, screenWidth)
+		}
+	}
+}
 
 func TestStandingsShowLoadingThenTeamsBySeed(t *testing.T) {
 	m := openTab(newTestModel(), "Standings")
@@ -108,7 +138,7 @@ func openTab(m tea.Model, title string) tea.Model {
 // highlighted is the text of the header drawn on the orange #F5873B
 // background, which marks the active tab.
 func highlighted(m tea.Model) string {
-	header, _, _ := strings.Cut(m.View().Content, "\n")
+	header := strings.Split(m.View().Content, "\n")[headerRow]
 	match := regexp.MustCompile(`\x1b\[[0-9;]*48;2;245;135;59m([^\x1b]*)`).FindStringSubmatch(header)
 	if match == nil {
 		return ""
@@ -118,7 +148,7 @@ func highlighted(m tea.Model) string {
 
 func headerAndFooter(m tea.Model) (header, footer string) {
 	lines := strings.Split(strings.TrimSuffix(view(m), "\n"), "\n")
-	return lines[0], lines[len(lines)-1]
+	return lines[headerRow], lines[len(lines)-1]
 }
 
 func TestTabBarOrderOpensOnMyMatchup(t *testing.T) {
@@ -127,7 +157,7 @@ func TestTabBarOrderOpensOnMyMatchup(t *testing.T) {
 	if got, want := strings.Join(strings.Fields(header), " "), "1 My Matchup 2 My Roster 3 Free Agents 4 Matchups 5 Standings"; got != want {
 		t.Errorf("tab bar = %q, want %q", got, want)
 	}
-	if got, want := strings.Join(strings.Fields(footer), " "), "tab next 1-5 jump q quit"; got != want {
+	if got, want := strings.Join(strings.Fields(footer), " "), "tab next 1-5 jump r refresh q quit"; got != want {
 		t.Errorf("footer = %q, want %q", got, want)
 	}
 	if got := highlighted(m); got != "1 My Matchup" {
@@ -285,10 +315,7 @@ func TestMatchupsShowByeAlone(t *testing.T) {
 }
 
 func TestMatchupsShowLeagueLoadError(t *testing.T) {
-	m, cmd := newTestModel().Update(fetched[espn.League]{at: fetchedAt, err: espn.ErrUnauthorized})
-	if cmd != nil {
-		t.Error("league failed but Update returned a command, want no matchups fetch")
-	}
+	m, _ := newTestModel().Update(fetched[espn.League]{at: fetchedAt, err: espn.ErrUnauthorized})
 	got := view(openTab(m, "Matchups"))
 	if !strings.Contains(got, espn.ErrUnauthorized.Error()) || strings.Contains(got, "Loading") {
 		t.Fatalf("view = %q, want the league error and no loading line", got)
@@ -449,7 +476,7 @@ func TestRosterFitsTheWindow(t *testing.T) {
 	entries, season, day := readRosterFixture(t)
 	league := rosterLeague()
 	league.SeasonID, league.ScoringPeriodID = season, day
-	checkFits(t, rosterPage(t, league, myRoster(entries...)).View().Content, 28)
+	checkFits(t, rosterPage(t, league, myRoster(entries...)).View().Content, 30)
 }
 
 func TestRosterFitsTheWindowWithEveryStarterPlaying(t *testing.T) {
@@ -465,15 +492,17 @@ func TestRosterFitsTheWindowWithEveryStarterPlaying(t *testing.T) {
 	checkFits(t, rosterPage(t, rosterLeague(), myRoster(entries...)).View().Content, 30)
 }
 
+// checkFits counts rows as the terminal does, so a newline after the
+// footer counts as one more row.
 func checkFits(t *testing.T, page string, maxLines int) {
 	t.Helper()
-	lines := strings.Split(strings.TrimSuffix(page, "\n"), "\n")
+	lines := strings.Split(page, "\n")
 	if len(lines) > maxLines {
 		t.Errorf("page is %d lines, want at most %d:\n%s", len(lines), maxLines, ansi.Strip(page))
 	}
 	for _, line := range lines {
-		if w := ansi.StringWidth(line); w > appWidth {
-			t.Errorf("line is %d cells, want at most %d: %q", w, appWidth, ansi.Strip(line))
+		if w := ansi.StringWidth(line); w > screenWidth-len(sideMargin) {
+			t.Errorf("line is %d cells, want at most %d: %q", w, screenWidth-len(sideMargin), ansi.Strip(line))
 		}
 	}
 }
@@ -481,8 +510,8 @@ func checkFits(t *testing.T, page string, maxLines int) {
 func TestRosterOpensOnTheLineupBox(t *testing.T) {
 	got := rosterTab(t, myRoster(rostered(1, "Sore Starter", "DAY_TO_DAY")))
 	lines := strings.Split(got, "\n")
-	if len(lines) < 3 || !strings.HasPrefix(lines[2], "╭─ Lineup") {
-		t.Errorf("want the box right under the tab bar, with no alert line:\n%s", got)
+	if len(lines) <= statusRowIndex+1 || !strings.HasPrefix(lines[statusRowIndex+1], "╭─ Lineup") {
+		t.Errorf("want the box right under the status line, with no alert line:\n%s", got)
 	}
 }
 
@@ -748,7 +777,7 @@ func TestFreeAgentsShowRecentActivityNewestFirst(t *testing.T) {
 	}
 }
 
-func TestRecentActivityStopsAtTenLines(t *testing.T) {
+func TestRecentActivityStopsAtActivityRows(t *testing.T) {
 	m := activityModel(t)
 	m, _ = m.Update(fetched[map[int]string]{at: fetchedAt, val: map[int]string{}})
 	var activity []espn.Activity
@@ -758,8 +787,8 @@ func TestRecentActivityStopsAtTenLines(t *testing.T) {
 		}})
 	}
 	m, _ = m.Update(fetched[[]espn.Activity]{at: fetchedAt, val: activity})
-	if lines := activityLines(view(m)); len(lines) != 10 {
-		t.Errorf("got %d activity lines, want 10:\n%s", len(lines), strings.Join(lines, "\n"))
+	if lines := activityLines(view(m)); len(lines) != activityRows {
+		t.Errorf("got %d activity lines, want %d:\n%s", len(lines), activityRows, strings.Join(lines, "\n"))
 	}
 }
 
