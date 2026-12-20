@@ -15,14 +15,12 @@ import (
 
 func viewRoster(m model) string {
 	return render(m.league, "league", func(league espn.League) string {
-		return render(m.rosters, "roster", func(rosters []espn.TeamRoster) string {
-			id := myTeamID(league, m.client.Creds.SWID)
-			for _, r := range rosters {
-				if r.TeamID == id {
-					return renderRoster(rosterRows(r.Roster.Entries, league.SeasonID, league.ScoringPeriodID), m.badges)
-				}
+		return render(m.rosters, "roster", func([]espn.TeamRoster) string {
+			rows, ok := m.myLineup()
+			if !ok {
+				return "None of the teams in this league is yours.\n"
 			}
-			return "None of the teams in this league is yours.\n"
+			return renderRoster(rows, m.edit.looks(rows), m.badges)
 		})
 	})
 }
@@ -35,9 +33,17 @@ const (
 	ir
 )
 
+// rosterRow is one row of the Lineup panel: a lineup slot and the player
+// in it. A row with empty set is a slot nobody is in. The bench has no
+// limit, so its one empty row stands for an open bench seat, drawn only
+// while a held player can move there.
 type rosterRow struct {
-	slot         string
+	slotID       int // key into espn.LineupSlots
 	section      section
+	empty        bool
+	playerID     int
+	eligible     []int // the slots he may play in
+	locked       bool  // his game has started, so he stays in his slot today
 	name         string
 	status       string
 	out          bool
@@ -49,30 +55,72 @@ type rosterRow struct {
 	hasL7        bool
 }
 
-func rosterRows(entries []espn.RosterEntry, season, scoringPeriod int) []rosterRow {
+// rosterRows lists the league's lineup slots in slot id order, so starters
+// come first, then the bench, then IR. Each starter and IR slot is a row,
+// filled or empty. The bench is its open seat, then one row per player.
+func rosterRows(entries []espn.RosterEntry, league espn.League) []rosterRow {
+	counts := league.Settings.RosterSettings.LineupSlotCounts
+	bySlot := map[int][]espn.RosterEntry{}
+	slots := []int{espn.SlotBench}
+	for _, e := range entries {
+		bySlot[e.LineupSlotID] = append(bySlot[e.LineupSlotID], e)
+		slots = append(slots, e.LineupSlotID)
+	}
+	for id, n := range counts {
+		if n > 0 {
+			slots = append(slots, id)
+		}
+	}
+	slices.Sort(slots)
+
 	var rows []rosterRow
-	for _, e := range byLineupSlot(entries) {
-		p := e.PlayerPoolEntry.Player
-		r := rosterRow{
-			slot:   espn.LineupSlots[e.LineupSlotID],
-			name:   p.FullName,
-			status: p.InjuryLabel(),
-			out:    p.InjuryStatus == espn.InjuryOut,
+	for _, slot := range slices.Compact(slots) {
+		players := bySlot[slot]
+		empty := rosterRow{slotID: slot, section: sectionOf(slot), empty: true}
+		open := counts[slot] - len(players)
+		if slot == espn.SlotBench {
+			rows = append(rows, empty)
+			open = 0
 		}
-		switch e.LineupSlotID {
-		case espn.SlotBench:
-			r.section = bench
-		case espn.SlotIR:
-			r.section = ir
+		for _, e := range players {
+			rows = append(rows, playerRow(e, league))
 		}
-		r.avg, r.hasAvg = p.Average(espn.SplitID(espn.SplitSeasonTotal, season))
-		r.l7, r.hasL7 = p.Average(espn.SplitID(espn.SplitLast7, season))
-		r.l15, _ = p.Average(espn.SplitID(espn.SplitLast15, season))
-		r.l30, _ = p.Average(espn.SplitID(espn.SplitLast30, season))
-		r.today, r.playing = p.GamePoints(scoringPeriod)
-		rows = append(rows, r)
+		for range open {
+			rows = append(rows, empty)
+		}
 	}
 	return rows
+}
+
+func sectionOf(slot int) section {
+	switch slot {
+	case espn.SlotBench:
+		return bench
+	case espn.SlotIR:
+		return ir
+	}
+	return starters
+}
+
+func playerRow(e espn.RosterEntry, league espn.League) rosterRow {
+	p := e.PlayerPoolEntry.Player
+	season := league.SeasonID
+	r := rosterRow{
+		slotID:   e.LineupSlotID,
+		section:  sectionOf(e.LineupSlotID),
+		playerID: e.PlayerID,
+		eligible: p.EligibleSlots,
+		locked:   e.PlayerPoolEntry.LineupLocked,
+		name:     p.FullName,
+		status:   p.InjuryLabel(),
+		out:      p.InjuryStatus == espn.InjuryOut,
+	}
+	r.avg, r.hasAvg = p.Average(espn.SplitID(espn.SplitSeasonTotal, season))
+	r.l7, r.hasL7 = p.Average(espn.SplitID(espn.SplitLast7, season))
+	r.l15, _ = p.Average(espn.SplitID(espn.SplitLast15, season))
+	r.l30, _ = p.Average(espn.SplitID(espn.SplitLast30, season))
+	r.today, r.playing = p.GamePoints(league.ScoringPeriodID)
+	return r
 }
 
 func byLineupSlot(entries []espn.RosterEntry) []espn.RosterEntry {
@@ -125,37 +173,115 @@ const (
 	panelNameWidth  = 20
 )
 
-func renderRoster(rows []rosterRow, badges bool) string {
-	return box(lineupLines(rows, badges), tonightLines(rows), hotColdLines(rows))
+func renderRoster(rows []rosterRow, looks []rowLook, badges bool) string {
+	return box(lineupLines(rows, looks, badges), tonightLines(rows), hotColdLines(rows))
 }
 
-func lineupLines(rows []rosterRow, badges bool) []string {
+// rowLook is how the edit state draws one lineup row. None of it changes
+// the row's width.
+type rowLook struct {
+	cursor bool // the cursor is on it: its name on orange
+	role   rowRole
+}
+
+// rowRole is a row's part in the move being picked.
+type rowRole int
+
+const (
+	roleNone    rowRole = iota // nobody is held
+	roleHeld                   // its player is picked up: a ▸ before his name
+	roleTarget                 // the held player can go here
+	roleBlocked                // the held player can't go here: faint
+)
+
+var (
+	cursorStyle = activeTabStyle
+	heldStyle   = lipgloss.NewStyle().Foreground(orange).Bold(true)
+)
+
+func lineupLines(rows []rosterRow, looks []rowLook, badges bool) []string {
 	lines := []string{fmt.Sprintf("%*s%*s%*s", slotCellWidth+len(slotGap)+lineupNameWidth+statusWidth, "", numberWidth, "Avg", numberWidth, "Today")}
-	labels := map[section]string{bench: "Bench", ir: "Injured reserve"}
 	current := starters
-	for _, r := range rows {
+	for i, r := range rows {
 		if r.section != current {
-			current = r.section
-			label := labels[current]
-			lines = append(lines, "", label+" "+faint.Render(strings.Repeat("┄", leftWidth-len(label)-1)))
+			lines = append(lines, sectionLabel(sectionNames[r.section]))
 		}
-		nameStyle := lipgloss.NewStyle()
-		if r.section == starters && r.status != "" {
-			nameStyle = red.Bold(true)
+		current = r.section
+		look := looks[i]
+		if openSeat(r) && look.role != roleTarget {
+			continue
 		}
-		avg, today := "-", "-"
-		if r.hasAvg {
-			avg = oneDecimal(r.avg)
+		slot := espn.LineupSlots[r.slotID]
+		cell := slotCell(slot, badges)
+		if look.role == roleBlocked {
+			cell = faint.Render(fmt.Sprintf("%-*s", slotCellWidth, slot))
 		}
-		if r.playing {
-			today = fmt.Sprintf("%g", r.today)
+		gap := slotGap
+		if look.role == roleHeld {
+			gap = heldStyle.Render("▸") + " "
 		}
-		lines = append(lines, slotCell(r.slot, badges)+slotGap+
-			nameStyle.Render(fmt.Sprintf("%-*s", lineupNameWidth, shorten(r.name, lineupNameWidth)))+
-			statusStyle(r.status).Render(fmt.Sprintf("%-*.*s", statusWidth, statusWidth, r.status))+
-			fmt.Sprintf("%*s%*s", numberWidth, avg, numberWidth, today))
+		lines = append(lines, cell+gap+rowCells(r, look))
 	}
 	return lines
+}
+
+// cellStyle is a name cell's style in this look: the cursor first, then a
+// picked-up player, then faint for a slot he can't go to.
+func cellStyle(style lipgloss.Style, look rowLook) lipgloss.Style {
+	switch {
+	case look.cursor:
+		return cursorStyle
+	case look.role == roleHeld:
+		return heldStyle
+	case look.role == roleBlocked:
+		return faint
+	}
+	return style
+}
+
+var sectionNames = map[section]string{bench: "Bench", ir: "Injured reserve"}
+
+// sectionLabel heads the bench or IR: the name, then a dotted rule to the
+// panel's edge.
+func sectionLabel(name string) string {
+	return name + " " + faint.Render(strings.Repeat("┄", leftWidth-len(name)-1))
+}
+
+// rowCells is a row after the slot: name, status, Avg, and Today, or
+// Empty for a slot nobody is in, faint unless the held player can go there.
+func rowCells(r rosterRow, look rowLook) string {
+	if r.empty {
+		style := faint
+		if look.role == roleTarget {
+			style = lipgloss.NewStyle()
+		}
+		return padRight(cellStyle(style, look), "Empty", lineupNameWidth)
+	}
+	nameStyle := lipgloss.NewStyle()
+	if r.section == starters && r.status != "" {
+		nameStyle = red.Bold(true)
+	}
+	avg, today := "-", "-"
+	if r.hasAvg {
+		avg = oneDecimal(r.avg)
+	}
+	if r.playing {
+		today = fmt.Sprintf("%g", r.today)
+	}
+	rest := statusStyle(r.status)
+	numbers := lipgloss.NewStyle()
+	if look.role == roleBlocked {
+		rest, numbers = faint, faint
+	}
+	return padRight(cellStyle(nameStyle, look), shorten(r.name, lineupNameWidth), lineupNameWidth) +
+		rest.Render(fmt.Sprintf("%-*.*s", statusWidth, statusWidth, r.status)) +
+		numbers.Render(fmt.Sprintf("%*s%*s", numberWidth, avg, numberWidth, today))
+}
+
+// padRight styles text and pads it to width unstyled, so a highlight
+// stops where the text does.
+func padRight(style lipgloss.Style, text string, width int) string {
+	return style.Render(text) + strings.Repeat(" ", max(0, width-utf8.RuneCountInString(text)))
 }
 
 func slotCell(slot string, badges bool) string {
@@ -264,7 +390,7 @@ func box(lineup, tonight, hotCold []string) string {
 		return border + margin + lipgloss.PlaceHorizontal(rightWidth, lipgloss.Left, line) + margin + border
 	}
 
-	left := append([]string{""}, lineup...)
+	left := lineup
 	right := []string{rightSide("")}
 	for _, line := range tonight {
 		right = append(right, rightSide(line))
