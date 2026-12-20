@@ -2,8 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -104,6 +108,51 @@ func (m model) fetchToday(league espn.League) []tea.Cmd {
 			return m.client.Rosters(ctx, league.ScoringPeriodID)
 		}),
 	}
+}
+
+// fetchOnCourt starts one fetch of who is on the floor in the live games
+// that a player in my matchup plays in, and counts it in the round. It
+// starts nothing when no such game is live.
+func (m *model) fetchOnCourt(games []espn.Game) tea.Cmd {
+	teams := map[int]bool{}
+	if mine, theirs, ok := myMatchup(m.matchups.val, myTeamID(m.league.val, m.client.Creds.SWID)); ok {
+		for _, s := range []*espn.MatchupSide{&mine, theirs} {
+			if s == nil {
+				continue
+			}
+			for _, e := range s.RosterForCurrentScoringPeriod.Entries {
+				teams[e.PlayerPoolEntry.Player.ProTeamID] = true
+			}
+		}
+	}
+	var ids []string
+	for _, g := range games {
+		if g.State == espn.GameLive && slices.ContainsFunc(g.Teams, func(t int) bool { return teams[t] }) {
+			ids = append(ids, g.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	m.pending++
+	client := m.client
+	return fetch(func(ctx context.Context) (map[int]bool, error) {
+		found := make([]map[int]bool, len(ids))
+		errs := make([]error, len(ids))
+		var wg sync.WaitGroup
+		for i, id := range ids {
+			wg.Go(func() { found[i], errs[i] = client.OnCourt(ctx, id) })
+		}
+		wg.Wait()
+		if err := errors.Join(errs...); err != nil {
+			return nil, err
+		}
+		onCourt := map[int]bool{}
+		for _, f := range found {
+			maps.Copy(onCourt, f)
+		}
+		return onCourt, nil
+	})
 }
 
 // settle runs when a fetch lands. Once the round has nothing in flight it

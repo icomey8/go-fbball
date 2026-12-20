@@ -21,6 +21,7 @@ var ErrUnauthorized = errors.New("espn: not authorized (espn_s2/SWID cookies mis
 type Client struct {
 	BaseURL       string
 	ScoreboardURL string
+	SummaryURL    string
 	HTTP          *http.Client
 	Season        int // the year the NBA season ends: the 2026-27 season is 2027
 	Creds         Credentials
@@ -30,6 +31,7 @@ func NewClient(creds Credentials, season int) *Client {
 	return &Client{
 		BaseURL:       DefaultBaseURL,
 		ScoreboardURL: DefaultScoreboardURL,
+		SummaryURL:    DefaultSummaryURL,
 		HTTP: &http.Client{
 			Timeout: 30 * time.Second,
 		},

@@ -839,12 +839,23 @@ func lineupSide(teamID int, live float64, players []espn.RosterEntry, week map[s
 	return s
 }
 
+// scoredToday gives each player his last game, from yesterday, and the
+// named players a game today with these points.
 func scoredToday(s espn.MatchupSide, total float64, points map[string]float64) espn.MatchupSide {
 	s.PointsByScoringPeriod = map[int]float64{today - 1: 999, today: total}
-	for i, e := range s.RosterForCurrentScoringPeriod.Entries {
-		s.RosterForCurrentScoringPeriod.Entries[i].PlayerPoolEntry.AppliedStatTotal = points[e.PlayerPoolEntry.Player.FullName]
+	for i := range s.RosterForCurrentScoringPeriod.Entries {
+		p := &s.RosterForCurrentScoringPeriod.Entries[i].PlayerPoolEntry.Player
+		p.Stats = append(p.Stats, game(today-1, 77))
+		if pts, ok := points[p.FullName]; ok {
+			p.Stats = append(p.Stats, game(today, pts))
+		}
 	}
 	return s
+}
+
+func onTeam(proTeam int, e espn.RosterEntry) espn.RosterEntry {
+	e.PlayerPoolEntry.Player.ProTeamID = proTeam
+	return e
 }
 
 func myMatchupModel(t *testing.T, matchups ...espn.Matchup) tea.Model {
@@ -867,6 +878,8 @@ func myMatchupTab(t *testing.T, matchups ...espn.Matchup) string {
 	return view(myMatchupModel(t, matchups...))
 }
 
+// awayMatchups has my team away to Their Team. My bench guy has no game
+// today.
 func awayMatchups() []espn.Matchup {
 	other := side(8, 10)
 	away := scoredToday(lineupSide(myTeam, 843, []espn.RosterEntry{
@@ -874,7 +887,7 @@ func awayMatchups() []espn.Matchup {
 		entry(0, "My Point Guy", "ACTIVE"),
 		entry(4, longCenter, "ACTIVE"),
 	}, map[string]float64{"My Point Guy": 301.5, longCenter: 120}),
-		42.5, map[string]float64{"My Point Guy": 12.5, longCenter: 30, "My Bench Guy": 4})
+		42.5, map[string]float64{"My Point Guy": 12.5, longCenter: 30})
 	home := scoredToday(lineupSide(1, 812.5, []espn.RosterEntry{
 		entry(1, "Their Shooting Guy", "ACTIVE"),
 		entry(0, "Their Point Guy", "ACTIVE"),
@@ -883,19 +896,21 @@ func awayMatchups() []espn.Matchup {
 	return []espn.Matchup{{Home: side(7, 5), Away: &other}, {Home: home, Away: &away}}
 }
 
+// scoreHeader is the two lines of team names, week scores, and today's
+// totals.
 func scoreHeader(t *testing.T, got string) []string {
 	t.Helper()
 	lines := strings.Split(got, "\n")
 	for i, line := range lines {
-		if strings.Contains(line, "My Team") && i+3 <= len(lines) {
-			return lines[i : i+3]
+		if strings.Contains(line, "My Team") && i+2 <= len(lines) {
+			return lines[i : i+2]
 		}
 	}
 	t.Fatalf("no score header with My Team:\n%s", got)
 	return nil
 }
 
-func checkScores(t *testing.T, got, mode string, header []string, rows [][2]string) {
+func checkScores(t *testing.T, got, mode string, header, rows []string) {
 	t.Helper()
 	if line := lineWith(got, "Player points"); !strings.HasPrefix(line, mode+" · ") {
 		t.Errorf("mode line = %q, want it to start with %q:\n%s", line, mode, got)
@@ -905,59 +920,86 @@ func checkScores(t *testing.T, got, mode string, header []string, rows [][2]stri
 			t.Errorf("header line %d = %q, want %q:\n%s", i, h, header[i], got)
 		}
 	}
-	shown := map[[2]string]bool{}
+	checkRows(t, got, rows...)
+}
+
+// checkRows checks that each row is a line of the page, word for word.
+func checkRows(t *testing.T, got string, rows ...string) {
+	t.Helper()
+	shown := map[string]bool{}
 	for _, line := range strings.Split(got, "\n") {
-		if mine, theirs, ok := strings.Cut(line, "│"); ok {
-			shown[[2]string{words(mine), words(theirs)}] = true
-		}
+		shown[words(line)] = true
 	}
 	for _, row := range rows {
 		if !shown[row] {
-			t.Errorf("no row %q │ %q:\n%s", row[0], row[1], got)
+			t.Errorf("no row %q:\n%s", row, got)
 		}
 	}
 }
 
-// longCenter is too long for the name column, so the lineup cuts it.
+func checkWidth(t *testing.T, got string) {
+	t.Helper()
+	for _, line := range strings.Split(got, "\n") {
+		if w := ansi.StringWidth(line); w > appWidth {
+			t.Errorf("line is %d cells, want at most %d: %q", w, appWidth, line)
+		}
+	}
+}
+
+// longCenter is too long for the name column, so the row shortens it.
 const longCenter = "My Center With A Very Long Name That Runs Past Every Column"
 
 var (
-	todayRows = [][2]string{
-		{"PG My Point Guy 12.5", "PG Their Point Guy 20.0"},
-		{words(fmt.Sprintf("C %.*s 30.0", nameWidth, longCenter)), "SG Their Shooting Guy 7.5"},
-		{"BE My Bench Guy 4.0", ""},
+	todayRows = []string{
+		"My Point Guy 12.5 PG 20.0 Their Point Guy",
+		"SG 7.5 Their Shooting Guy",
+		"M. Center With A Very 30.0 C",
+		"┄┄┄ Bench ┄┄┄",
+		"My Bench Guy - BE",
 	}
-	weekRows = [][2]string{
-		{"PG My Point Guy 301.5", "PG Their Point Guy 200.0"},
-		{words(fmt.Sprintf("C %.*s 120.0", nameWidth, longCenter)), "SG Their Shooting Guy 99.5"},
-		{"BE My Bench Guy -", ""},
+	weekRows = []string{
+		"My Point Guy 301.5 PG 200.0 Their Point Guy",
+		"SG 99.5 Their Shooting Guy",
+		"M. Center With A Very 120.0 C",
+		"┄┄┄ Bench ┄┄┄",
+		"My Bench Guy - BE",
 	}
-	awayHeader    = []string{"My Team vs Their Team", "Week 843.0 - 812.5", "Today 42.5 - 27.5"}
+	awayHeader    = []string{"My Team 843.0 812.5 Their Team", "42.5 today today 27.5"}
 	wKey          = tea.KeyPressMsg{Code: 'w', Text: "w"}
 	releaseEvents = tea.KeyboardEnhancementsMsg{Flags: ansi.KittyDisambiguateEscapeCodes | ansi.KittyReportEventTypes}
 )
 
-func TestMyMatchupShowsTodayWithMyTeamOnTheLeftWhenAway(t *testing.T) {
+func TestMyMatchupPairsMyPlayersWithTheirsAroundTheSlot(t *testing.T) {
 	got := myMatchupTab(t, awayMatchups()...)
 
 	checkScores(t, got, "Player points: today", awayHeader, todayRows)
-	week, day := scoreHeader(t, got)[1], scoreHeader(t, got)[2]
-	if strings.Index(week, " - ") != strings.Index(day, " - ") || len(week) != len(day) {
-		t.Errorf("scores do not line up:\n%s\n%s", week, day)
+	pg := lineWith(got, "My Point Guy")
+	if !strings.HasPrefix(pg, "My Point Guy") || !strings.HasSuffix(pg, "Their Point Guy") || ansi.StringWidth(pg) != appWidth {
+		t.Errorf("PG row = %q, want my player at the left edge and theirs flush right at %d cells", pg, appWidth)
 	}
-	if cols := strings.Fields(lineWith(got, "Slot")); cols[len(cols)-1] != "Today" {
-		t.Errorf("column header = %v, want it to end with Today", cols)
+	// The slot sits in the middle of the page, at the same column on every row.
+	middle := (appWidth - 3) / 2
+	for name, slot := range map[string]string{"My Point Guy": "PG", "Their Shooting Guy": "SG", "M. Center": "C", "My Bench Guy": "BE"} {
+		if cell := strings.TrimSpace(lineWith(got, name)[middle : middle+3]); cell != slot {
+			t.Errorf("row of %s has %q in the middle, want %s:\n%s", name, cell, slot, got)
+		}
 	}
-	if pg, c, be := strings.Index(got, "My Point Guy"), strings.Index(got, "My Center"), strings.Index(got, "My Bench Guy"); !(pg < c && c < be) {
-		t.Errorf("want my players in slot order PG, C, BE:\n%s", got)
+	if bar := lineWith(got, "━"); bar != strings.Repeat("━", appWidth) {
+		t.Errorf("bar under the scores = %q, want it across the page", bar)
 	}
 	if strings.Contains(got, "Other Team") {
 		t.Errorf("a matchup I am not in is showing:\n%s", got)
 	}
-	for _, line := range strings.Split(got, "\n") {
-		if n := len([]rune(line)); n > appWidth {
-			t.Errorf("line is %d columns, want at most %d: %q", n, appWidth, line)
-		}
+	checkWidth(t, got)
+}
+
+func TestMyMatchupBoldsTheHigherPointsGreen(t *testing.T) {
+	raw := myMatchupModel(t, awayMatchups()...).View().Content
+	if row := lineWith(raw, "My Point Guy"); !strings.Contains(row, winner.Render("20.0")) || !strings.Contains(row, faint.Render("12.5")) {
+		t.Errorf("PG row = %q, want their 20.0 bold green and my 12.5 faint", row)
+	}
+	if row := lineWith(raw, "My Bench Guy"); !strings.Contains(row, faint.Render("-")) {
+		t.Errorf("bench row = %q, want a faint -", row)
 	}
 }
 
@@ -972,9 +1014,6 @@ func TestMyMatchupShowsWeekWhileWIsHeld(t *testing.T) {
 		m = press(m, wKey)
 		got := view(m)
 		checkScores(t, got, "Player points: week", awayHeader, weekRows)
-		if cols := strings.Fields(lineWith(got, "Slot")); cols[len(cols)-1] != "Week" {
-			t.Errorf("after press %d, column header = %v, want it to end with Week", i, cols)
-		}
 		if h := strings.Join(scoreHeader(t, got), "\n"); h != before {
 			t.Errorf("after press %d, header changed from\n%s\nto\n%s", i, before, h)
 		}
@@ -1003,16 +1042,87 @@ func TestMyMatchupShowsBye(t *testing.T) {
 	for _, c := range []struct {
 		mode, row string
 	}{
-		{"Player points: today", "PG My Point Guy 6.0"},
-		{"Player points: week", "PG My Point Guy 42.0"},
+		{"Player points: today", "My Point Guy 6.0 PG"},
+		{"Player points: week", "My Point Guy 42.0 PG"},
 	} {
 		got := view(m)
-		checkScores(t, got, c.mode, []string{"My Team Bye this week", "Week 42.0", "Today 6.0"}, nil)
-		if row := words(lineWith(got, "My Point Guy")); row != c.row {
-			t.Errorf("row = %q, want %q", row, c.row)
-		}
+		checkScores(t, got, c.mode, []string{"My Team 42.0 Bye this week", "6.0 today"}, []string{c.row})
+		checkWidth(t, got)
 		m = press(m, wKey)
 	}
+}
+
+// gameMatchup puts my point guy, my center, and my injured player on team
+// 17, which plays their point guy's team 27. Their shooting guy's team
+// has no game today.
+func gameMatchup() espn.Matchup {
+	mine := scoredToday(lineupSide(myTeam, 100, []espn.RosterEntry{
+		onTeam(17, entry(0, "My Point Guy", "ACTIVE")),
+		onTeam(17, entry(4, "My Center", "ACTIVE")),
+		onTeam(17, entry(13, "My Hurt Guy", "OUT")),
+	}, nil), 42.5, map[string]float64{"My Point Guy": 12.5, "My Center": 30})
+	theirs := scoredToday(lineupSide(1, 90, []espn.RosterEntry{
+		onTeam(27, entry(0, "Their Point Guy", "ACTIVE")),
+		onTeam(2, entry(1, "Their Shooting Guy", "ACTIVE")),
+	}, nil), 20, map[string]float64{"Their Point Guy": 20})
+	return espn.Matchup{Home: theirs, Away: &mine}
+}
+
+// withGame lands the scoreboard and who is on the floor: my point guy is
+// on it, their point guy sits, and my center is not in the box score.
+func withGame(m tea.Model, g espn.Game) tea.Model {
+	g.ID, g.Teams = "8", []int{17, 27}
+	m, _ = m.Update(fetched[[]espn.Game]{at: fetchedAt, val: []espn.Game{g}})
+	m, _ = m.Update(fetched[map[int]bool]{at: fetchedAt, val: map[int]bool{myTeam * 100: true, 100: false}})
+	return m
+}
+
+func TestMyMatchupTagsEachPlayerWithHisGame(t *testing.T) {
+	live := func(period int, clock string, brk bool) espn.Game {
+		return espn.Game{State: espn.GameLive, Period: period, Clock: clock, Break: brk}
+	}
+	tests := []struct {
+		name string
+		game espn.Game
+		when string
+		live bool
+	}{
+		{"third quarter", live(3, "4:12", false), "Q3 4:12", true},
+		{"halftime", live(2, "0.0", true), "Half", true},
+		{"end of the first", live(1, "0.0", true), "End Q1", true},
+		{"overtime", live(5, "2:03", false), "OT 2:03", true},
+		{"second overtime", live(6, "0:30", false), "2OT 0:30", true},
+		{"final", espn.Game{State: espn.GameFinal, Period: 4}, "Final", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := view(withGame(myMatchupModel(t, gameMatchup()), tt.game))
+			pg := fmt.Sprintf("My Point Guy %s 12.5 PG 20.0 %s Their Point Guy", tt.when, tt.when)
+			if tt.live {
+				pg = fmt.Sprintf("My Point Guy ● %s 12.5 PG 20.0 %s ○ Their Point Guy", tt.when, tt.when)
+			}
+			checkRows(t, got,
+				pg,
+				"My Center "+tt.when+" 30.0 C",
+				"SG - Their Shooting Guy",
+				"My Hurt Guy OUT - IR",
+			)
+			checkWidth(t, got)
+		})
+	}
+}
+
+func TestMyMatchupTodayShowsDashUntilTipOff(t *testing.T) {
+	start := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+	mu := gameMatchup()
+	for _, s := range []*espn.MatchupSide{&mu.Home, mu.Away} {
+		for i := range s.RosterForCurrentScoringPeriod.Entries {
+			s.RosterForCurrentScoringPeriod.Entries[i].PlayerPoolEntry.Player.Stats = []espn.StatSplit{game(today-1, 77)}
+		}
+	}
+	got := view(withGame(myMatchupModel(t, mu), espn.Game{State: espn.GamePre, Start: start}))
+	tip := start.Local().Format("3:04pm")
+	checkRows(t, got, "My Point Guy "+tip+" - PG - "+tip+" Their Point Guy", "My Center "+tip+" - C")
 }
 
 func TestMyMatchupShowsLeagueError(t *testing.T) {
