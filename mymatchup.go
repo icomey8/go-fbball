@@ -23,15 +23,25 @@ func viewMyMatchup(m model) string {
 }
 
 func renderMyMatchup(matchups []espn.Matchup, league espn.League, myID int, week bool) string {
+	mine, theirs, ok := myMatchup(matchups, myID)
+	if !ok {
+		return "Your team has no matchup this week.\n"
+	}
+	return renderHeadToHead(league, mine, theirs, week)
+}
+
+// myMatchup is my side of this week's matchup and the opponent's, which is
+// nil on a bye. ok is false when I have no matchup.
+func myMatchup(matchups []espn.Matchup, myID int) (mine espn.MatchupSide, theirs *espn.MatchupSide, ok bool) {
 	for _, mu := range matchups {
 		switch {
 		case mu.Home.TeamID == myID:
-			return renderHeadToHead(league, mu.Home, mu.Away, week)
+			return mu.Home, mu.Away, true
 		case mu.Away != nil && mu.Away.TeamID == myID:
-			return renderHeadToHead(league, *mu.Away, &mu.Home, week)
+			return *mu.Away, &mu.Home, true
 		}
 	}
-	return "Your team has no matchup this week.\n"
+	return espn.MatchupSide{}, nil, false
 }
 
 func renderHeadToHead(league espn.League, mine espn.MatchupSide, theirs *espn.MatchupSide, week bool) string {

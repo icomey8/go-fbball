@@ -82,6 +82,9 @@ type model struct {
 	activity   result[[]espn.Activity]
 	players    result[map[int]string]
 	games      result[[]espn.Game]
+	// onCourt is whether each player in a live game of my matchup is on
+	// the floor, keyed by player id.
+	onCourt result[map[int]bool]
 	// pending counts the current round's fetches still running, lastFull
 	// is when the latest full round began, and tick numbers the one tick
 	// that may start the next round.
@@ -158,9 +161,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case fetched[map[int]string]:
 		return land(&m, &m.players, msg)
 	case fetched[[]espn.Game]:
+		var onCourt tea.Cmd
+		if msg.err == nil {
+			onCourt = m.fetchOnCourt(msg.val)
+		}
 		next, cmd := land(&m, &m.games, msg)
 		m = next.(model)
-		return m, tea.Batch(cmd, m.animate())
+		return m, tea.Batch(cmd, onCourt, m.animate())
+	case fetched[map[int]bool]:
+		return land(&m, &m.onCourt, msg)
 	case uv.KittyGraphicsEvent:
 		if kittyGraphicsOK(msg) && !m.badges {
 			m.badges = true
