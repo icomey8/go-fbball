@@ -1181,3 +1181,13 @@ func TestAveragesRoundHalvesUpLikeESPN(t *testing.T) {
 		t.Errorf("row %q should show 43.25 as 43.3", row)
 	}
 }
+
+func TestRosterFitsTheWindowHoldingAStarterWithTwoBenched(t *testing.T) {
+	entries := fullRoster(2)
+	entries[0].PlayerPoolEntry.Player.EligibleSlots = []int{0, 11, 12, 13}
+	m := press(rosterPage(t, rosterLeague(), myRoster(entries...)), enterKey)
+	if !strings.Contains(words(view(m)), "BE Empty") {
+		t.Fatal("holding a starter shows no open bench seat")
+	}
+	checkFits(t, m.View().Content, 30)
+}

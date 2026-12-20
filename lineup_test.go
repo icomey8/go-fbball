@@ -55,7 +55,8 @@ func locked(e espn.RosterEntry) espn.RosterEntry {
 
 // lineupEntries has rows, from the top: PG Point Guy, SG Two Guard, SF
 // Empty, PF Empty, C Big Man, G and F Empty, UT Wing Guy and two Empty,
-// the Bench label, BE Bench Guard, BE Locked Big, then two IR Empty.
+// the Bench label, BE Empty (drawn only while a starter is held), BE Bench
+// Guard, BE Locked Big, then two IR Empty.
 func lineupEntries() []espn.RosterEntry {
 	return []espn.RosterEntry{
 		player(1, 0, "Point Guy", guards),
@@ -216,7 +217,7 @@ func TestCursorMovesOverTheLineup(t *testing.T) {
 	}
 	m = press(m, downKey, downKey, downKey, downKey, downKey, downKey, downKey, downKey, downKey, downKey)
 	if got := cursorText(m); got != "Bench Guard" {
-		t.Errorf("ten rows down, cursor is on %q, want Bench Guard: the Bench label is only a stop while holding", got)
+		t.Errorf("ten rows down, cursor is on %q, want Bench Guard: the open bench seat is only a stop while holding", got)
 	}
 }
 
@@ -277,8 +278,8 @@ func TestSwapAndMoveToTheBench(t *testing.T) {
 
 	m = press(lineupPage(t, srv), downKey, downKey, downKey, downKey, enterKey)
 	m = press(m, downKey, downKey, downKey)
-	if got := cursorText(m); got != "Bench" {
-		t.Fatalf("holding Big Man, cursor on %q, want the Bench label", got)
+	if got := cursorText(m); got != "Empty" {
+		t.Fatalf("holding Big Man, cursor on %q, want the open bench seat", got)
 	}
 	_, cmd = m.Update(enterKey)
 	if cmd == nil {
@@ -345,7 +346,7 @@ func TestHoldingMarksThePlayerAndFadesSlotsHeCantTake(t *testing.T) {
 		m = press(m, downKey)
 		path = append(path, cursorText(m))
 	}
-	want := []string{"Two Guard", "Empty", "Empty", "Empty", "Bench", "Bench Guard", "Empty", "Empty", "Empty"}
+	want := []string{"Two Guard", "Empty", "Empty", "Empty", "Empty", "Bench Guard", "Empty", "Empty", "Empty"}
 	if !reflect.DeepEqual(path, want) {
 		t.Errorf("holding Point Guy, down stops on %q, want %q", path, want)
 	}
@@ -430,5 +431,26 @@ func TestCursorHighlightEndsWithTheName(t *testing.T) {
 	match := regexp.MustCompile(`48;2;245;135;59m([^\x1b]*)`).FindAllStringSubmatch(m.View().Content, -1)
 	if len(match) < 2 || match[1][1] != "Point Guy" {
 		t.Errorf("highlighted text = %q, want exactly \"Point Guy\"", match[1][1])
+	}
+}
+
+func TestOpenBenchSeatShowsOnlyWhileHoldingAPlayerWhoCanGoThere(t *testing.T) {
+	_, srv := newESPNServer(t, 200, executed)
+	m := lineupPage(t, srv)
+	if strings.Contains(words(view(m)), "BE Empty") {
+		t.Error("browsing shows an open bench seat")
+	}
+	if got := words(view(press(m, enterKey))); !strings.Contains(got, "BE Empty") {
+		t.Error("holding Point Guy shows no open bench seat")
+	}
+	for range 10 {
+		m = press(m, downKey)
+	}
+	m = press(m, enterKey)
+	if got := heldName(m); got != "Bench Guard" {
+		t.Fatalf("held %q, want Bench Guard", got)
+	}
+	if strings.Contains(words(view(m)), "BE Empty") {
+		t.Error("holding a bench player shows an open bench seat")
 	}
 }

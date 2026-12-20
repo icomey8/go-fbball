@@ -37,8 +37,8 @@ type lineupEdit struct {
 	err string
 }
 
-// openSeat is the bench's empty row, drawn as the Bench label. It is only
-// a place to put a held starter, so the cursor skips it otherwise.
+// openSeat is the bench's empty row. It is only a place to put a held
+// starter, so it is drawn, and the cursor stops on it, only then.
 func openSeat(r rosterRow) bool {
 	return r.section == bench && r.empty
 }

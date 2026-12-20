@@ -35,8 +35,8 @@ const (
 
 // rosterRow is one row of the Lineup panel: a lineup slot and the player
 // in it. A row with empty set is a slot nobody is in. The bench has no
-// limit, so its one empty row stands for an open bench seat, and it draws
-// as the Bench label.
+// limit, so its one empty row stands for an open bench seat, drawn only
+// while a held player can move there.
 type rosterRow struct {
 	slotID       int // key into espn.LineupSlots
 	section      section
@@ -203,13 +203,12 @@ func lineupLines(rows []rosterRow, looks []rowLook, badges bool) []string {
 	lines := []string{fmt.Sprintf("%*s%*s%*s", slotCellWidth+len(slotGap)+lineupNameWidth+statusWidth, "", numberWidth, "Avg", numberWidth, "Today")}
 	current := starters
 	for i, r := range rows {
-		if r.section != current && r.section == ir {
-			lines = append(lines, sectionLabel("Injured reserve", lipgloss.NewStyle()))
+		if r.section != current {
+			lines = append(lines, sectionLabel(sectionNames[r.section]))
 		}
 		current = r.section
 		look := looks[i]
-		if openSeat(r) {
-			lines = append(lines, sectionLabel("Bench", cellStyle(lipgloss.NewStyle(), look)))
+		if openSeat(r) && look.role != roleTarget {
 			continue
 		}
 		slot := espn.LineupSlots[r.slotID]
@@ -240,10 +239,12 @@ func cellStyle(style lipgloss.Style, look rowLook) lipgloss.Style {
 	return style
 }
 
+var sectionNames = map[section]string{bench: "Bench", ir: "Injured reserve"}
+
 // sectionLabel heads the bench or IR: the name, then a dotted rule to the
 // panel's edge.
-func sectionLabel(name string, style lipgloss.Style) string {
-	return style.Render(name) + " " + faint.Render(strings.Repeat("┄", leftWidth-len(name)-1))
+func sectionLabel(name string) string {
+	return name + " " + faint.Render(strings.Repeat("┄", leftWidth-len(name)-1))
 }
 
 // rowCells is a row after the slot: name, status, Avg, and Today, or
@@ -389,7 +390,7 @@ func box(lineup, tonight, hotCold []string) string {
 		return border + margin + lipgloss.PlaceHorizontal(rightWidth, lipgloss.Left, line) + margin + border
 	}
 
-	left := append([]string{""}, lineup...)
+	left := lineup
 	right := []string{rightSide("")}
 	for _, line := range tonight {
 		right = append(right, rightSide(line))
