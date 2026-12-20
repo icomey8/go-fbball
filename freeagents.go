@@ -12,7 +12,7 @@ import (
 // blank lines, help, and the newline after it, plus these rows.
 const (
 	freeAgentRows = 12
-	activityRows  = 10
+	activityRows  = 9
 )
 
 func viewFreeAgents(m model) string {

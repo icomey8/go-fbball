@@ -145,7 +145,7 @@ func startedModel(t *testing.T) tea.Model {
 	saved.SavedAt = time.Now().Add(-3 * time.Hour)
 	m := newTestModel().seed(saved)
 	m.snapshotPath = filepath.Join(t.TempDir(), "s.json")
-	next, cmd := m.Update(refreshMsg{})
+	next, cmd := m.Update(tickMsg{})
 	if cmd == nil {
 		t.Fatal("refresh started no fetches")
 	}
@@ -176,6 +176,7 @@ func TestSnapshotShowsMarkedUntilEveryDatasetIsLive(t *testing.T) {
 	m, _ = m.Update(fetched[[]espn.TeamRoster]{at: time.Now()})
 	m, _ = m.Update(fetched[[]espn.PoolPlayer]{at: time.Now()})
 	m, _ = m.Update(fetched[[]espn.Activity]{at: time.Now()})
+	m, _ = m.Update(fetched[[]espn.Game]{at: time.Now()})
 	m, cmd := m.Update(fetched[map[int]string]{val: map[int]string{}, at: time.Now()})
 	if got := view(m); strings.Contains(got, "Saved") || strings.Contains(got, "Refresh failed") {
 		t.Errorf("every dataset is live but the status line stayed:\n%s", got)
@@ -201,11 +202,11 @@ func TestLiveErrorOverSnapshotKeepsThePage(t *testing.T) {
 
 func TestRefreshCountsEveryStartupFetch(t *testing.T) {
 	m := startedModel(t).(model)
-	if m.pending != 2 {
-		t.Fatalf("pending = %d after refresh, want 2 (league, players)", m.pending)
+	if m.pending != 3 {
+		t.Fatalf("pending = %d after refresh, want 3 (scoreboard, league, players)", m.pending)
 	}
 	next, _ := m.Update(fetched[espn.League]{at: time.Now()})
-	if got := next.(model).pending; got != 5 {
-		t.Errorf("pending = %d after league, want 5 (players and the four league fetches)", got)
+	if got := next.(model).pending; got != 6 {
+		t.Errorf("pending = %d after league, want 6 (scoreboard, players, and the four league fetches)", got)
 	}
 }

@@ -10,8 +10,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 const myTeamID = 4
@@ -404,5 +406,35 @@ func TestStatLineRoundTripsInfinity(t *testing.T) {
 	}
 	if s[0] != 12.5 || !math.IsInf(s[35], 1) {
 		t.Errorf("%s decoded as %v, want PTS 12.5 and A/TO +Inf", data, s)
+	}
+}
+
+func TestNBAGamesParsesStartAndState(t *testing.T) {
+	var cookie string
+	c := serverClient(t, func(w http.ResponseWriter, r *http.Request) {
+		cookie = r.Header.Get("Cookie")
+		w.Write([]byte(`{"events": [
+			{"date": "2026-12-19T23:00Z", "status": {"type": {"state": "in"}}},
+			{"date": "2026-12-20T01:00Z", "status": {"type": {"state": "pre"}}},
+			{"date": "2026-12-19T20:00Z", "status": {"type": {"state": "post"}}},
+			{"date": "2026-12-19T21:00Z", "status": {"type": {"state": "postponed"}}}
+		]}`))
+	})
+	c.ScoreboardURL = c.BaseURL
+	games, err := c.NBAGames(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Game{
+		{time.Date(2026, 12, 19, 23, 0, 0, 0, time.UTC), GameLive},
+		{time.Date(2026, 12, 20, 1, 0, 0, 0, time.UTC), GamePre},
+		{time.Date(2026, 12, 19, 20, 0, 0, 0, time.UTC), GameFinal},
+		{time.Date(2026, 12, 19, 21, 0, 0, 0, time.UTC), GameFinal},
+	}
+	if !reflect.DeepEqual(games, want) {
+		t.Errorf("games = %v, want %v", games, want)
+	}
+	if cookie != "" {
+		t.Errorf("scoreboard request sent cookies %q, want none", cookie)
 	}
 }

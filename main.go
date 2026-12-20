@@ -58,12 +58,11 @@ func apply[T any](r result[T], f fetched[T]) result[T] {
 	return result[T]{val: f.val, asOf: f.at}
 }
 
-// land merges a fetch into its dataset and saves the snapshot if it was the
-// last of the round.
+// land merges a fetch into its dataset and settles the round.
 func land[T any](m *model, r *result[T], f fetched[T]) (tea.Model, tea.Cmd) {
 	*r = apply(*r, f)
 	m.pending--
-	return *m, m.saveWhenDone()
+	return *m, m.settle()
 }
 
 func fetch[T any](get func(context.Context) (T, error)) tea.Cmd {
@@ -72,9 +71,6 @@ func fetch[T any](get func(context.Context) (T, error)) tea.Cmd {
 		return fetched[T]{val: val, err: err, at: time.Now()}
 	}
 }
-
-// refreshMsg starts a round of fetches for every dataset.
-type refreshMsg struct{}
 
 type model struct {
 	client     *espn.Client
@@ -85,10 +81,19 @@ type model struct {
 	freeAgents result[[]espn.PoolPlayer]
 	activity   result[[]espn.Activity]
 	players    result[map[int]string]
-	// started is when the latest refresh began and pending counts its
-	// fetches still running.
-	started      time.Time
-	pending      int
+	games      result[[]espn.Game]
+	// pending counts the current round's fetches still running, lastFull
+	// is when the latest full round began, and tick numbers the one tick
+	// that may start the next round.
+	pending  int
+	lastFull time.Time
+	tick     int
+	// frame is the live indicator's frame; animating is whether its
+	// frames are running.
+	frame     int
+	animating bool
+	// savedAt is when the snapshot the app started from was saved.
+	savedAt      time.Time
 	snapshotPath string
 	showWeek     bool
 	keyReleases  bool
@@ -112,37 +117,26 @@ var tabs = []tab{
 
 type keyHint struct{ key, desc string }
 
-var keyHints = []keyHint{{"tab", "next"}, {"1-" + strconv.Itoa(len(tabs)), "jump"}, {"q", "quit"}}
+var keyHints = []keyHint{{"tab", "next"}, {"1-" + strconv.Itoa(len(tabs)), "jump"}, {"r", "refresh"}, {"q", "quit"}}
 
+// Init's tick starts the first round, which is full because none has run.
 func (m model) Init() tea.Cmd {
-	return tea.Batch(tea.Raw(kittyQuery), func() tea.Msg { return refreshMsg{} })
-}
-
-// refresh starts the fetches that need nothing but the client. The rest
-// start when the league arrives, because their arguments come from it.
-func (m model) refresh() (model, tea.Cmd) {
-	m.started = time.Now()
-	m.pending += 2
-	return m, tea.Batch(fetch(m.client.League), fetch(m.client.Players))
+	return tea.Batch(tea.Raw(kittyQuery), func() tea.Msg { return tickMsg{m.tick} })
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
-	case refreshMsg:
-		return m.refresh()
+	case tickMsg:
+		return m.onTick(msg)
+	case frameMsg:
+		return m.onFrame()
 	case fetched[espn.League]:
 		m.league = apply(m.league, msg)
 		m.pending--
 		if msg.err == nil {
 			league := msg.val
 			m.pending += 4
-			return m, tea.Batch(
-				fetch(func(ctx context.Context) ([]espn.Matchup, error) {
-					return m.client.BoxScores(ctx, league.Status.CurrentMatchupPeriod, league.ScoringPeriodID)
-				}),
-				fetch(func(ctx context.Context) ([]espn.TeamRoster, error) {
-					return m.client.Rosters(ctx, league.ScoringPeriodID)
-				}),
+			return m, tea.Batch(append(m.fetchToday(league),
 				fetch(func(ctx context.Context) ([]espn.PoolPlayer, error) {
 					return m.client.FreeAgents(ctx, league.ScoringPeriodID, freeAgentRows)
 				}),
@@ -150,9 +144,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					// Every activity has at least one leg, so this many fill the section.
 					return m.client.RecentActivity(ctx, activityRows)
 				}),
-			)
+			)...)
 		}
-		return m, m.saveWhenDone()
+		return m, m.settle()
 	case fetched[[]espn.Matchup]:
 		return land(&m, &m.matchups, msg)
 	case fetched[[]espn.TeamRoster]:
@@ -163,6 +157,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return land(&m, &m.activity, msg)
 	case fetched[map[int]string]:
 		return land(&m, &m.players, msg)
+	case fetched[[]espn.Game]:
+		next, cmd := land(&m, &m.games, msg)
+		m = next.(model)
+		return m, tea.Batch(cmd, m.animate())
 	case uv.KittyGraphicsEvent:
 		if kittyGraphicsOK(msg) && !m.badges {
 			m.badges = true
@@ -178,6 +176,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch key := msg.String(); key {
 		case "q", "esc", "ctrl+c":
 			return m, tea.Quit
+		case "r":
+			// A round in flight is already fetching; its end schedules the next.
+			if m.pending == 0 {
+				return m.refresh(scopeFull)
+			}
 		case "tab":
 			m.activeTab = (m.activeTab + 1) % len(tabs)
 		case "shift+tab":
@@ -212,8 +215,14 @@ var (
 	dimChip        = lipgloss.NewStyle().Background(lipgloss.Color("#232634")).Foreground(dim)
 )
 
-// appWidth is the width of the widest page, the My Roster box.
-const appWidth = 120
+// The app is screenWidth cells wide: a side margin on each side and the
+// content between them. appWidth is the content's width, which the widest
+// page, the My Roster box, fills.
+const (
+	screenWidth = 120
+	sideMargin  = "  "
+	appWidth    = screenWidth - 2*len(sideMargin)
+)
 
 func (m model) View() tea.View {
 	pills := make([]string, len(tabs))
@@ -239,7 +248,17 @@ func (m model) View() tea.View {
 		chips[i] = keyChip.Render(" "+h.key+" ") + dimChip.Render(" "+h.desc+" ")
 	}
 	footer := strings.Join(chips, " ")
-	v := tea.NewView(header + "\n" + m.status(time.Now()) + "\n" + tabs[m.activeTab].view(m) + "\n" + footer + "\n")
+	// A blank line above the tab bar and one between it and the status line.
+	content := "\n" + header + "\n\n" + m.statusLine(time.Now()) + "\n" + tabs[m.activeTab].view(m) + "\n" + footer
+	lines := strings.Split(content, "\n")
+	for i, l := range lines {
+		if l != "" {
+			lines[i] = sideMargin + l
+		}
+	}
+	// No newline after the footer: it would take one more row, and the
+	// tallest pages fill a 30-row terminal exactly.
+	v := tea.NewView(strings.Join(lines, "\n"))
 	v.KeyboardEnhancements.ReportEventTypes = true
 	return v
 }

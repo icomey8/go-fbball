@@ -107,6 +107,7 @@ func (m model) seed(s snapshot) model {
 	m.freeAgents = result[[]espn.PoolPlayer]{val: s.FreeAgents, asOf: s.SavedAt}
 	m.activity = result[[]espn.Activity]{val: s.Activity, asOf: s.SavedAt}
 	m.players = result[map[int]string]{val: s.Players, asOf: s.SavedAt}
+	m.savedAt = s.SavedAt
 	return m
 }
 
@@ -126,11 +127,11 @@ func (m model) stamps() []stamp {
 	}
 }
 
-// saveWhenDone saves every dataset once the refresh has no fetches left
-// and none failed. A failed write is dropped: the snapshot only speeds up
-// the next start.
-func (m model) saveWhenDone() tea.Cmd {
-	if m.pending > 0 || m.snapshotPath == "" {
+// save writes every dataset if none failed. settle calls it once a
+// round has no fetches left. A failed write is dropped: the snapshot only
+// speeds up the next start.
+func (m model) save() tea.Cmd {
+	if m.snapshotPath == "" {
 		return nil
 	}
 	for _, s := range m.stamps() {
@@ -157,22 +158,21 @@ func (m model) saveWhenDone() tea.Cmd {
 
 var refreshLineStyle = lipgloss.NewStyle().Foreground(dim)
 
-// status is the line under the tab bar: the snapshot's age while live data
-// is on its way, the error while a fetch has failed, and otherwise empty.
+// status is the line under the tab bar: the error while a fetch has
+// failed, the snapshot's age while live data is on its way to replace it,
+// and otherwise empty. Later rounds replace live data, so they show nothing.
 func (m model) status(now time.Time) string {
-	var saved time.Time
+	fromSnapshot := false
 	for _, s := range m.stamps() {
 		if s.err != nil {
 			return refreshLineStyle.Render(ansi.Truncate("Refresh failed: "+s.err.Error(), appWidth, "…"))
 		}
-		if !s.asOf.IsZero() && s.asOf.Before(m.started) && (saved.IsZero() || s.asOf.Before(saved)) {
-			saved = s.asOf
-		}
+		fromSnapshot = fromSnapshot || (!m.savedAt.IsZero() && s.asOf.Equal(m.savedAt))
 	}
-	if saved.IsZero() || m.pending == 0 {
+	if !fromSnapshot || m.pending == 0 {
 		return ""
 	}
-	return refreshLineStyle.Render(fmt.Sprintf("Saved %s · refreshing…", ago(now.Sub(saved))))
+	return refreshLineStyle.Render(fmt.Sprintf("Saved %s · refreshing…", ago(now.Sub(m.savedAt))))
 }
 
 func ago(d time.Duration) string {
