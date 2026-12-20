@@ -1,6 +1,8 @@
 # Raw ESPN responses: other league members' names and ids. Regenerate with
-# `go run ./cmd/fetchfixtures`.
-testdata/fixtures/
+# `go run ./cmd/fetchfixtures`. summary.json is a public NBA box score with
+# no league data, so it is kept.
+testdata/fixtures/*
+!testdata/fixtures/summary.json
 
 .claude/settings.local.json
 verify-evidence/

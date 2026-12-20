@@ -1,0 +1,196 @@
+{
+  "boxscore": {
+    "players": [
+      {
+        "team": {
+          "abbreviation": "POR"
+        },
+        "statistics": [
+          {
+            "athletes": [
+              {
+                "active": true,
+                "athlete": {
+                  "id": "4431736",
+                  "displayName": "Toumani Camara"
+                }
+              },
+              {
+                "active": true,
+                "athlete": {
+                  "id": "4683021",
+                  "displayName": "Deni Avdija"
+                }
+              },
+              {
+                "active": false,
+                "athlete": {
+                  "id": "5105565",
+                  "displayName": "Donovan Clingan"
+                }
+              },
+              {
+                "active": true,
+                "athlete": {
+                  "id": "4279888",
+                  "displayName": "Ja Morant"
+                }
+              },
+              {
+                "active": true,
+                "athlete": {
+                  "id": "4703889",
+                  "displayName": "Jayson Kent"
+                }
+              },
+              {
+                "active": false,
+                "athlete": {
+                  "id": "4066211",
+                  "displayName": "Robert Williams III"
+                }
+              },
+              {
+                "active": true,
+                "athlete": {
+                  "id": "3995",
+                  "displayName": "Jrue Holiday"
+                }
+              },
+              {
+                "active": false,
+                "athlete": {
+                  "id": "4683678",
+                  "displayName": "Scoot Henderson"
+                }
+              },
+              {
+                "active": false,
+                "athlete": {
+                  "id": "5081727",
+                  "displayName": "Sidy Cissoko"
+                }
+              },
+              {
+                "active": false,
+                "athlete": {
+                  "id": "4066399",
+                  "displayName": "Micah Potter"
+                }
+              },
+              {
+                "active": false,
+                "athlete": {
+                  "id": "4592435",
+                  "displayName": "Branden Carlson"
+                }
+              },
+              {
+                "active": false,
+                "athlete": {
+                  "id": "5217746",
+                  "displayName": "Yang Hansen"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "team": {
+          "abbreviation": "CHA"
+        },
+        "statistics": [
+          {
+            "athletes": [
+              {
+                "active": true,
+                "athlete": {
+                  "id": "4433249",
+                  "displayName": "Moussa Diabate"
+                }
+              },
+              {
+                "active": true,
+                "athlete": {
+                  "id": "4433287",
+                  "displayName": "Brandon Miller"
+                }
+              },
+              {
+                "active": true,
+                "athlete": {
+                  "id": "4396971",
+                  "displayName": "Naz Reid"
+                }
+              },
+              {
+                "active": true,
+                "athlete": {
+                  "id": "3135045",
+                  "displayName": "Grayson Allen"
+                }
+              },
+              {
+                "active": false,
+                "athlete": {
+                  "id": "4395651",
+                  "displayName": "Coby White"
+                }
+              },
+              {
+                "active": false,
+                "athlete": {
+                  "id": "4066218",
+                  "displayName": "Grant Williams"
+                }
+              },
+              {
+                "active": false,
+                "athlete": {
+                  "id": "5211176",
+                  "displayName": "Tidjane Salaun"
+                }
+              },
+              {
+                "active": false,
+                "athlete": {
+                  "id": "4576060",
+                  "displayName": "Ryan Kalkbrenner"
+                }
+              },
+              {
+                "active": false,
+                "athlete": {
+                  "id": "3032979",
+                  "displayName": "Dennis Schroder"
+                }
+              },
+              {
+                "active": true,
+                "athlete": {
+                  "id": "5060701",
+                  "displayName": "Christian Anderson"
+                }
+              },
+              {
+                "active": false,
+                "athlete": {
+                  "id": "2583632",
+                  "displayName": "Royce O'Neale"
+                }
+              },
+              {
+                "active": false,
+                "athlete": {
+                  "id": "4602025",
+                  "displayName": "Sion James"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

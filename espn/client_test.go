@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -414,10 +415,19 @@ func TestNBAGamesParsesStartAndState(t *testing.T) {
 	c := serverClient(t, func(w http.ResponseWriter, r *http.Request) {
 		cookie = r.Header.Get("Cookie")
 		w.Write([]byte(`{"events": [
-			{"date": "2026-12-19T23:00Z", "status": {"type": {"state": "in"}}},
-			{"date": "2026-12-20T01:00Z", "status": {"type": {"state": "pre"}}},
-			{"date": "2026-12-19T20:00Z", "status": {"type": {"state": "post"}}},
-			{"date": "2026-12-19T21:00Z", "status": {"type": {"state": "postponed"}}}
+			{"id": "1", "date": "2026-12-19T23:00Z",
+			 "status": {"period": 3, "displayClock": "4:12", "type": {"name": "STATUS_IN_PROGRESS", "state": "in"}},
+			 "competitions": [{"competitors": [{"team": {"id": "17"}}, {"team": {"id": "27"}}]}]},
+			{"id": "2", "date": "2026-12-20T01:00Z",
+			 "status": {"period": 0, "displayClock": "0.0", "type": {"name": "STATUS_SCHEDULED", "state": "pre"}}},
+			{"id": "3", "date": "2026-12-19T20:00Z",
+			 "status": {"period": 4, "displayClock": "0.0", "type": {"name": "STATUS_FINAL", "state": "post"}}},
+			{"id": "4", "date": "2026-12-19T21:00Z",
+			 "status": {"type": {"name": "STATUS_POSTPONED", "state": "postponed"}}},
+			{"id": "5", "date": "2026-12-19T22:00Z",
+			 "status": {"period": 2, "displayClock": "0.0", "type": {"name": "STATUS_HALFTIME", "state": "in"}}},
+			{"id": "6", "date": "2026-12-19T22:30Z",
+			 "status": {"period": 1, "displayClock": "0.0", "type": {"name": "STATUS_END_PERIOD", "state": "in"}}}
 		]}`))
 	})
 	c.ScoreboardURL = c.BaseURL
@@ -425,16 +435,88 @@ func TestNBAGamesParsesStartAndState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	at := func(day, hour, min int) time.Time { return time.Date(2026, 12, day, hour, min, 0, 0, time.UTC) }
 	want := []Game{
-		{time.Date(2026, 12, 19, 23, 0, 0, 0, time.UTC), GameLive},
-		{time.Date(2026, 12, 20, 1, 0, 0, 0, time.UTC), GamePre},
-		{time.Date(2026, 12, 19, 20, 0, 0, 0, time.UTC), GameFinal},
-		{time.Date(2026, 12, 19, 21, 0, 0, 0, time.UTC), GameFinal},
+		{ID: "1", Start: at(19, 23, 0), State: GameLive, Period: 3, Clock: "4:12", Teams: []int{17, 27}},
+		{ID: "2", Start: at(20, 1, 0), State: GamePre, Clock: "0.0"},
+		{ID: "3", Start: at(19, 20, 0), State: GameFinal, Period: 4, Clock: "0.0"},
+		{ID: "4", Start: at(19, 21, 0), State: GameFinal},
+		{ID: "5", Start: at(19, 22, 0), State: GameLive, Period: 2, Clock: "0.0", Break: true},
+		{ID: "6", Start: at(19, 22, 30), State: GameLive, Period: 1, Clock: "0.0", Break: true},
 	}
 	if !reflect.DeepEqual(games, want) {
-		t.Errorf("games = %v, want %v", games, want)
+		t.Errorf("games = %+v, want %+v", games, want)
 	}
 	if cookie != "" {
 		t.Errorf("scoreboard request sent cookies %q, want none", cookie)
+	}
+}
+
+// The summary fixture is a finished game, POR at CHA, where the last five
+// players on the floor for each team are active.
+func TestOnCourtFromSummaryFixture(t *testing.T) {
+	body, err := os.ReadFile(filepath.Join("..", "testdata", "fixtures", "summary.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cookie, event string
+	c := serverClient(t, func(w http.ResponseWriter, r *http.Request) {
+		cookie, event = r.Header.Get("Cookie"), r.URL.Query().Get("event")
+		w.Write(body)
+	})
+	c.SummaryURL = c.BaseURL
+	onCourt, err := c.OnCourt(context.Background(), "401910145")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if event != "401910145" {
+		t.Errorf("asked for event %q, want 401910145", event)
+	}
+	if cookie != "" {
+		t.Errorf("summary request sent cookies %q, want none", cookie)
+	}
+
+	var fixture struct {
+		Boxscore struct {
+			Players []struct {
+				Team struct {
+					Abbreviation string `json:"abbreviation"`
+				} `json:"team"`
+				Statistics []struct {
+					Athletes []struct {
+						Athlete struct {
+							ID string `json:"id"`
+						} `json:"athlete"`
+					} `json:"athletes"`
+				} `json:"statistics"`
+			} `json:"players"`
+		} `json:"boxscore"`
+	}
+	if err := json.Unmarshal(body, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	players := 0
+	for _, team := range fixture.Boxscore.Players {
+		on := 0
+		for _, a := range team.Statistics[0].Athletes {
+			id, err := strconv.Atoi(a.Athlete.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			players++
+			court, ok := onCourt[id]
+			if !ok {
+				t.Errorf("player %d of %s is missing", id, team.Team.Abbreviation)
+			}
+			if court {
+				on++
+			}
+		}
+		if on != 5 {
+			t.Errorf("%s has %d players on the floor, want 5", team.Team.Abbreviation, on)
+		}
+	}
+	if len(onCourt) != players {
+		t.Errorf("got %d players, want the box score's %d", len(onCourt), players)
 	}
 }
