@@ -158,7 +158,7 @@ func TestTabBarOrderOpensOnMyMatchup(t *testing.T) {
 	if got, want := strings.Join(strings.Fields(header), " "), "1 My Matchup 2 My Roster 3 Free Agents 4 Matchups 5 Standings"; got != want {
 		t.Errorf("tab bar = %q, want %q", got, want)
 	}
-	if got, want := strings.Join(strings.Fields(footer), " "), "tab next 1-5 jump r refresh q quit"; got != want {
+	if got, want := strings.Join(strings.Fields(footer), " "), "w week tab next 1-5 jump r refresh q quit"; got != want {
 		t.Errorf("footer = %q, want %q", got, want)
 	}
 	if got := highlighted(m); got != "1 My Matchup" {
@@ -949,10 +949,10 @@ func scoreHeader(t *testing.T, got string) []string {
 	return nil
 }
 
-func checkScores(t *testing.T, got, mode string, header, rows []string) {
+func checkScores(t *testing.T, got string, header, rows []string) {
 	t.Helper()
-	if line := lineWith(got, "Player points"); !strings.HasPrefix(line, mode+" · ") {
-		t.Errorf("mode line = %q, want it to start with %q:\n%s", line, mode, got)
+	if strings.Contains(got, "Player points") {
+		t.Errorf("the page still has a Player points line:\n%s", got)
 	}
 	for i, line := range scoreHeader(t, got) {
 		if h := words(line); h != header[i] {
@@ -1011,7 +1011,7 @@ var (
 func TestMyMatchupPairsMyPlayersWithTheirsAroundTheSlot(t *testing.T) {
 	got := myMatchupTab(t, awayMatchups()...)
 
-	checkScores(t, got, "Player points: today", awayHeader, todayRows)
+	checkScores(t, got, awayHeader, todayRows)
 	pg := lineWith(got, "My Point Guy")
 	if !strings.HasPrefix(pg, "My Point Guy") || !strings.HasSuffix(pg, "Their Point Guy") || ansi.StringWidth(pg) != appWidth {
 		t.Errorf("PG row = %q, want my player at the left edge and theirs flush right at %d cells", pg, appWidth)
@@ -1045,32 +1045,35 @@ func TestMyMatchupBoldsTheHigherPointsGreen(t *testing.T) {
 func TestMyMatchupShowsWeekWhileWIsHeld(t *testing.T) {
 	m, _ := myMatchupModel(t, awayMatchups()...).Update(releaseEvents)
 	got := view(m)
-	if !strings.Contains(got, "hold w") {
-		t.Errorf("want a hint to hold w:\n%s", got)
+	if _, footer := headerAndFooter(m); !strings.Contains(words(footer), "hold w week") {
+		t.Errorf("footer = %q, want a hint to hold w", footer)
 	}
 	before := strings.Join(scoreHeader(t, got), "\n")
 	for i := 1; i <= 2; i++ {
 		m = press(m, wKey)
 		got := view(m)
-		checkScores(t, got, "Player points: week", awayHeader, weekRows)
+		checkScores(t, got, awayHeader, weekRows)
 		if h := strings.Join(scoreHeader(t, got), "\n"); h != before {
 			t.Errorf("after press %d, header changed from\n%s\nto\n%s", i, before, h)
 		}
 	}
 
 	m, _ = m.Update(tea.KeyReleaseMsg{Code: 'w'})
-	checkScores(t, view(m), "Player points: today", awayHeader, todayRows)
+	checkScores(t, view(m), awayHeader, todayRows)
 }
 
 func TestMyMatchupWTogglesWeekWithoutReleaseEvents(t *testing.T) {
 	m := myMatchupModel(t, awayMatchups()...)
-	if got := view(m); !strings.Contains(got, "w: toggle week") {
-		t.Errorf("want a hint that w toggles the week:\n%s", got)
+	if _, footer := headerAndFooter(m); !strings.HasPrefix(words(footer), "w week") {
+		t.Errorf("footer = %q, want w week", footer)
 	}
 	m = press(m, wKey)
-	checkScores(t, view(m), "Player points: week", awayHeader, weekRows)
+	checkScores(t, view(m), awayHeader, weekRows)
+	if _, footer := headerAndFooter(m); !strings.HasPrefix(words(footer), "w today") {
+		t.Errorf("footer while showing the week = %q, want w today", footer)
+	}
 	m = press(m, wKey)
-	checkScores(t, view(m), "Player points: today", awayHeader, todayRows)
+	checkScores(t, view(m), awayHeader, todayRows)
 }
 
 func TestMyMatchupShowsBye(t *testing.T) {
@@ -1078,14 +1081,9 @@ func TestMyMatchupShowsBye(t *testing.T) {
 		lineupSide(myTeam, 42, []espn.RosterEntry{entry(0, "My Point Guy", "ACTIVE")}, map[string]float64{"My Point Guy": 42}),
 		6, map[string]float64{"My Point Guy": 6},
 	)})
-	for _, c := range []struct {
-		mode, row string
-	}{
-		{"Player points: today", "My Point Guy 6.0 PG"},
-		{"Player points: week", "My Point Guy 42.0 PG"},
-	} {
+	for _, row := range []string{"My Point Guy 6.0 PG", "My Point Guy 42.0 PG"} {
 		got := view(m)
-		checkScores(t, got, c.mode, []string{"My Team 42.0 Bye this week", "6.0 today"}, []string{c.row})
+		checkScores(t, got, []string{"My Team 42.0 Bye this week", "6.0 today"}, []string{row})
 		checkWidth(t, got)
 		m = press(m, wKey)
 	}

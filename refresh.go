@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -219,7 +218,7 @@ func (m model) onFrame() (model, tea.Cmd) {
 
 var liveStyle = lipgloss.NewStyle().Foreground(orange).Bold(true)
 
-// liveIndicator is the right end of line 2 while a game is on: a dribbling
+// liveIndicator is the right end of the footer while a game is on: a dribbling
 // ball, LIVE, then whether a round is fetching or how long ago the scores
 // last landed.
 func (m model) liveIndicator(now time.Time) string {
@@ -240,17 +239,7 @@ func agoSeconds(d time.Duration) string {
 	return ago(d)
 }
 
-// statusLine is line 2: the status on the left and the live indicator
-// flush right, with the status cut short to make room.
+// statusLine is line 2: the status, cut short to the app's width.
 func (m model) statusLine(now time.Time) string {
-	live := m.liveIndicator(now)
-	room := appWidth - lipgloss.Width(live)
-	if live != "" {
-		room--
-	}
-	left := ansi.Truncate(m.status(now), room, "…")
-	if live == "" {
-		return left
-	}
-	return left + strings.Repeat(" ", appWidth-lipgloss.Width(left)-lipgloss.Width(live)) + live
+	return ansi.Truncate(m.status(now), appWidth, "…")
 }

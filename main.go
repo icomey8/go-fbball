@@ -125,7 +125,7 @@ type tab struct {
 
 // tabs lists every page in tab bar order. Adding a page means adding a row.
 var tabs = []tab{
-	{title: "My Matchup", view: viewMyMatchup},
+	{title: "My Matchup", view: viewMyMatchup, hints: matchupHints},
 	{title: "My Roster", view: viewRoster, keys: rosterKeys, hints: rosterHints},
 	{title: "Free Agents", view: viewFreeAgents},
 	{title: "Matchups", view: viewMatchups},
@@ -292,6 +292,11 @@ func (m model) View() tea.View {
 		chips[i] = keyChip.Render(" "+h.key+" ") + dimChip.Render(" "+h.desc+" ")
 	}
 	footer := strings.Join(chips, " ")
+	if live := m.liveIndicator(time.Now()); live != "" {
+		if gap := appWidth - lipgloss.Width(footer) - lipgloss.Width(live); gap >= 1 {
+			footer += strings.Repeat(" ", gap) + live
+		}
+	}
 	// A blank line above the tab bar and one between it and the status line.
 	content := "\n" + header + "\n\n" + m.statusLine(time.Now()) + "\n" + tabs[m.activeTab].view(m) + "\n" + footer
 	lines := strings.Split(content, "\n")

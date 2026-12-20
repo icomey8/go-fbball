@@ -163,30 +163,35 @@ func TestEndOfRoundReplacesTheScheduledTick(t *testing.T) {
 
 func statusRow(m tea.Model) string { return strings.Split(view(m), "\n")[statusRowIndex] }
 
-func TestLiveIndicatorDribblesAtTheRightOfLine2WhileAGameIsOn(t *testing.T) {
+func footerRow(m tea.Model) string { _, footer := headerAndFooter(m); return footer }
+
+func TestLiveIndicatorDribblesAtTheRightOfTheFooterWhileAGameIsOn(t *testing.T) {
 	m := loadedModel(t)
-	got := statusRow(m)
+	got := footerRow(m)
 	if !strings.HasSuffix(got, "LIVE · updated 0s ago") || ansi.StringWidth(got) != appWidth {
-		t.Errorf("line 2 = %q, want the indicator flush right at %d cells", got, appWidth)
+		t.Errorf("footer = %q, want the indicator flush right at %d cells", got, appWidth)
+	}
+	if strings.Contains(statusRow(m), "LIVE") {
+		t.Errorf("line 2 = %q, want the indicator only in the footer", statusRow(m))
 	}
 	if !m.animating {
 		t.Error("frames are not running with a game on")
 	}
 	next, cmd := m.Update(frameMsg{})
-	if cmd == nil || statusRow(next) == got {
-		t.Errorf("a frame did not move the ball: %q", statusRow(next))
+	if cmd == nil || footerRow(next) == got {
+		t.Errorf("a frame did not move the ball: %q", footerRow(next))
 	}
 	mid, _ := m.Update(tickMsg{m.tick})
-	if got := statusRow(mid); !strings.HasSuffix(got, "LIVE · updating…") {
-		t.Errorf("line 2 mid-round = %q, want updating", got)
+	if got := footerRow(mid); !strings.HasSuffix(got, "LIVE · updating…") {
+		t.Errorf("footer mid-round = %q, want updating", got)
 	}
 }
 
 func TestLiveIndicatorStopsWhenNoGameIsOn(t *testing.T) {
 	m := loadedModel(t)
 	m.games.val = []espn.Game{{Start: time.Now().Add(-3 * time.Hour), State: espn.GameFinal}}
-	if got := statusRow(m); strings.Contains(got, "LIVE") {
-		t.Errorf("line 2 = %q with every game final, want no indicator", got)
+	if got := footerRow(m); strings.Contains(got, "LIVE") {
+		t.Errorf("footer = %q with every game final, want no indicator", got)
 	}
 	next, cmd := m.Update(frameMsg{})
 	if cmd != nil || next.(model).animating {
@@ -194,15 +199,14 @@ func TestLiveIndicatorStopsWhenNoGameIsOn(t *testing.T) {
 	}
 }
 
-func TestLiveIndicatorSharesLine2WithAFailure(t *testing.T) {
+func TestAFailureAndTheLiveIndicatorShowTogether(t *testing.T) {
 	m := loadedModel(t)
 	m.freeAgents.err = errors.New(strings.Repeat("very long failure ", 10))
-	got := statusRow(m)
-	if !strings.HasPrefix(got, "Refresh failed: very long") || !strings.HasSuffix(got, "LIVE · updated 0s ago") {
-		t.Errorf("line 2 = %q, want the failure cut short and the indicator kept", got)
+	if got := statusRow(m); !strings.HasPrefix(got, "Refresh failed: very long") || ansi.StringWidth(got) > appWidth {
+		t.Errorf("line 2 = %q, want the failure cut to %d cells", got, appWidth)
 	}
-	if w := ansi.StringWidth(got); w != appWidth {
-		t.Errorf("line 2 is %d cells, want %d", w, appWidth)
+	if got := footerRow(m); !strings.HasSuffix(got, "LIVE · updated 0s ago") {
+		t.Errorf("footer = %q, want the indicator kept", got)
 	}
 }
 
