@@ -19,7 +19,7 @@ func viewRoster(m model) string {
 			id := myTeamID(league, m.client.Creds.SWID)
 			for _, r := range rosters {
 				if r.TeamID == id {
-					return renderRoster(rosterRows(r.Roster.Entries, league.SeasonID, league.ScoringPeriodID), m.badges)
+					return renderRoster(rosterRows(r.Roster.Entries, league), m.badges)
 				}
 			}
 			return "None of the teams in this league is yours.\n"
@@ -35,9 +35,17 @@ const (
 	ir
 )
 
+// rosterRow is one row of the Lineup panel: a lineup slot and the player
+// in it. A row with empty set is a slot nobody is in. The bench has no
+// limit, so its one empty row stands for an open bench seat, and it draws
+// as the Bench label.
 type rosterRow struct {
-	slot         string
+	slotID       int // key into espn.LineupSlots
 	section      section
+	empty        bool
+	playerID     int
+	eligible     []int // the slots he may play in
+	locked       bool  // his game has started, so he stays in his slot today
 	name         string
 	status       string
 	out          bool
@@ -49,30 +57,72 @@ type rosterRow struct {
 	hasL7        bool
 }
 
-func rosterRows(entries []espn.RosterEntry, season, scoringPeriod int) []rosterRow {
+// rosterRows lists the league's lineup slots in slot id order, so starters
+// come first, then the bench, then IR. Each starter and IR slot is a row,
+// filled or empty. The bench is its open seat, then one row per player.
+func rosterRows(entries []espn.RosterEntry, league espn.League) []rosterRow {
+	counts := league.Settings.RosterSettings.LineupSlotCounts
+	bySlot := map[int][]espn.RosterEntry{}
+	slots := []int{espn.SlotBench}
+	for _, e := range entries {
+		bySlot[e.LineupSlotID] = append(bySlot[e.LineupSlotID], e)
+		slots = append(slots, e.LineupSlotID)
+	}
+	for id, n := range counts {
+		if n > 0 {
+			slots = append(slots, id)
+		}
+	}
+	slices.Sort(slots)
+
 	var rows []rosterRow
-	for _, e := range byLineupSlot(entries) {
-		p := e.PlayerPoolEntry.Player
-		r := rosterRow{
-			slot:   espn.LineupSlots[e.LineupSlotID],
-			name:   p.FullName,
-			status: p.InjuryLabel(),
-			out:    p.InjuryStatus == espn.InjuryOut,
+	for _, slot := range slices.Compact(slots) {
+		players := bySlot[slot]
+		empty := rosterRow{slotID: slot, section: sectionOf(slot), empty: true}
+		open := counts[slot] - len(players)
+		if slot == espn.SlotBench {
+			rows = append(rows, empty)
+			open = 0
 		}
-		switch e.LineupSlotID {
-		case espn.SlotBench:
-			r.section = bench
-		case espn.SlotIR:
-			r.section = ir
+		for _, e := range players {
+			rows = append(rows, playerRow(e, league))
 		}
-		r.avg, r.hasAvg = p.Average(espn.SplitID(espn.SplitSeasonTotal, season))
-		r.l7, r.hasL7 = p.Average(espn.SplitID(espn.SplitLast7, season))
-		r.l15, _ = p.Average(espn.SplitID(espn.SplitLast15, season))
-		r.l30, _ = p.Average(espn.SplitID(espn.SplitLast30, season))
-		r.today, r.playing = p.GamePoints(scoringPeriod)
-		rows = append(rows, r)
+		for range open {
+			rows = append(rows, empty)
+		}
 	}
 	return rows
+}
+
+func sectionOf(slot int) section {
+	switch slot {
+	case espn.SlotBench:
+		return bench
+	case espn.SlotIR:
+		return ir
+	}
+	return starters
+}
+
+func playerRow(e espn.RosterEntry, league espn.League) rosterRow {
+	p := e.PlayerPoolEntry.Player
+	season := league.SeasonID
+	r := rosterRow{
+		slotID:   e.LineupSlotID,
+		section:  sectionOf(e.LineupSlotID),
+		playerID: e.PlayerID,
+		eligible: p.EligibleSlots,
+		locked:   e.PlayerPoolEntry.LineupLocked,
+		name:     p.FullName,
+		status:   p.InjuryLabel(),
+		out:      p.InjuryStatus == espn.InjuryOut,
+	}
+	r.avg, r.hasAvg = p.Average(espn.SplitID(espn.SplitSeasonTotal, season))
+	r.l7, r.hasL7 = p.Average(espn.SplitID(espn.SplitLast7, season))
+	r.l15, _ = p.Average(espn.SplitID(espn.SplitLast15, season))
+	r.l30, _ = p.Average(espn.SplitID(espn.SplitLast30, season))
+	r.today, r.playing = p.GamePoints(league.ScoringPeriodID)
+	return r
 }
 
 func byLineupSlot(entries []espn.RosterEntry) []espn.RosterEntry {
@@ -131,31 +181,47 @@ func renderRoster(rows []rosterRow, badges bool) string {
 
 func lineupLines(rows []rosterRow, badges bool) []string {
 	lines := []string{fmt.Sprintf("%*s%*s%*s", slotCellWidth+len(slotGap)+lineupNameWidth+statusWidth, "", numberWidth, "Avg", numberWidth, "Today")}
-	labels := map[section]string{bench: "Bench", ir: "Injured reserve"}
 	current := starters
 	for _, r := range rows {
-		if r.section != current {
-			current = r.section
-			label := labels[current]
-			lines = append(lines, "", label+" "+faint.Render(strings.Repeat("┄", leftWidth-len(label)-1)))
+		if r.section != current && r.section == ir {
+			lines = append(lines, sectionLabel("Injured reserve"))
 		}
-		nameStyle := lipgloss.NewStyle()
-		if r.section == starters && r.status != "" {
-			nameStyle = red.Bold(true)
+		current = r.section
+		slot := espn.LineupSlots[r.slotID]
+		switch {
+		case r.section == bench && r.empty:
+			lines = append(lines, sectionLabel("Bench"))
+		case r.empty:
+			lines = append(lines, slotCell(slot, badges)+slotGap+faint.Render(fmt.Sprintf("%-*s", lineupNameWidth, "Empty")))
+		default:
+			lines = append(lines, slotCell(slot, badges)+slotGap+playerCells(r))
 		}
-		avg, today := "-", "-"
-		if r.hasAvg {
-			avg = oneDecimal(r.avg)
-		}
-		if r.playing {
-			today = fmt.Sprintf("%g", r.today)
-		}
-		lines = append(lines, slotCell(r.slot, badges)+slotGap+
-			nameStyle.Render(fmt.Sprintf("%-*s", lineupNameWidth, shorten(r.name, lineupNameWidth)))+
-			statusStyle(r.status).Render(fmt.Sprintf("%-*.*s", statusWidth, statusWidth, r.status))+
-			fmt.Sprintf("%*s%*s", numberWidth, avg, numberWidth, today))
 	}
 	return lines
+}
+
+// sectionLabel heads the bench or IR: the name, then a dotted rule to the
+// panel's edge.
+func sectionLabel(name string) string {
+	return name + " " + faint.Render(strings.Repeat("┄", leftWidth-len(name)-1))
+}
+
+// playerCells is a player row after the slot: name, status, Avg, and Today.
+func playerCells(r rosterRow) string {
+	nameStyle := lipgloss.NewStyle()
+	if r.section == starters && r.status != "" {
+		nameStyle = red.Bold(true)
+	}
+	avg, today := "-", "-"
+	if r.hasAvg {
+		avg = oneDecimal(r.avg)
+	}
+	if r.playing {
+		today = fmt.Sprintf("%g", r.today)
+	}
+	return nameStyle.Render(fmt.Sprintf("%-*s", lineupNameWidth, shorten(r.name, lineupNameWidth))) +
+		statusStyle(r.status).Render(fmt.Sprintf("%-*.*s", statusWidth, statusWidth, r.status)) +
+		fmt.Sprintf("%*s%*s", numberWidth, avg, numberWidth, today)
 }
 
 func slotCell(slot string, badges bool) string {

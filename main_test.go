@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -332,11 +333,15 @@ const myTeam = 4
 
 const rosterDay = 60
 
+// rosterLeague has the user's league's slots: one each of PG to F, three
+// UT, three bench (which ESPN does not limit), and two IR.
 func rosterLeague() espn.League {
-	return espn.League{SeasonID: 2027, ScoringPeriodID: rosterDay, Teams: []espn.Team{
+	l := espn.League{SeasonID: 2027, ScoringPeriodID: rosterDay, Teams: []espn.Team{
 		team(1, 1, "Their Team", "{THEM}"),
 		team(myTeam, 2, "My Team", "{ME}"),
 	}}
+	l.Settings.RosterSettings.LineupSlotCounts = map[int]int{0: 1, 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1, 7: 0, 11: 3, 12: 3, 13: 2}
+	return l
 }
 
 func rosterPage(t *testing.T, league espn.League, rosters ...espn.TeamRoster) tea.Model {
@@ -399,23 +404,35 @@ func hotColdNames(page string) []string {
 	return names
 }
 
-func TestRosterRowFields(t *testing.T) {
+func TestRosterRowsAreTheLeaguesSlots(t *testing.T) {
+	league := rosterLeague()
+	league.Settings.RosterSettings.LineupSlotCounts = map[int]int{0: 1, 1: 1, 11: 2, 12: 3, 13: 2}
+	util := rostered(11, "Util Guy", "DAY_TO_DAY",
+		split("002026", 12), split("002027", 31.5), split("102027", 40),
+		split("012027", 40.5), split("022027", 35), split("032027", 33),
+		game(rosterDay-1, 50), game(rosterDay, 22))
+	util.PlayerID = 7
+	util.PlayerPoolEntry.LineupLocked = true
+	util.PlayerPoolEntry.Player.EligibleSlots = []int{0, 11, 12, 13}
 	rows := rosterRows([]espn.RosterEntry{
 		rostered(13, "Hurt Guy", "OUT"),
 		rostered(12, "Bench Guy", "ACTIVE", split("002027", 20), game(rosterDay-1, 50)),
-		rostered(11, "Util Guy", "DAY_TO_DAY",
-			split("002026", 12), split("002027", 31.5), split("102027", 40),
-			split("012027", 40.5), split("022027", 35), split("032027", 33),
-			game(rosterDay-1, 50), game(rosterDay, 22)),
-	}, 2027, rosterDay)
+		util,
+		rostered(0, "Point Guy", "ACTIVE"),
+	}, league)
 	want := []rosterRow{
-		{slot: "UT", section: starters, name: "Util Guy", status: "DTD",
-			avg: 31.5, hasAvg: true, today: 22, playing: true,
+		{slotID: 0, section: starters, name: "Point Guy"},
+		{slotID: 1, section: starters, empty: true},
+		{slotID: 11, section: starters, playerID: 7, eligible: []int{0, 11, 12, 13}, locked: true,
+			name: "Util Guy", status: "DTD", avg: 31.5, hasAvg: true, today: 22, playing: true,
 			l7: 40.5, l15: 35, l30: 33, hasL7: true},
-		{slot: "BE", section: bench, name: "Bench Guy", avg: 20, hasAvg: true},
-		{slot: "IR", section: ir, name: "Hurt Guy", status: "OUT", out: true},
+		{slotID: 11, section: starters, empty: true},
+		{slotID: 12, section: bench, empty: true},
+		{slotID: 12, section: bench, name: "Bench Guy", avg: 20, hasAvg: true},
+		{slotID: 13, section: ir, name: "Hurt Guy", status: "OUT", out: true},
+		{slotID: 13, section: ir, empty: true},
 	}
-	if !slices.Equal(rows, want) {
+	if !reflect.DeepEqual(rows, want) {
 		t.Errorf("rows =\n%+v\nwant\n%+v", rows, want)
 	}
 }
@@ -448,12 +465,14 @@ func readRosterFixture(t *testing.T) (entries []espn.RosterEntry, season, day in
 
 func TestRosterRowsFromLiveFixture(t *testing.T) {
 	entries, season, day := readRosterFixture(t)
-	rows := rosterRows(entries, season, day)
-	if len(rows) != len(entries) {
-		t.Fatalf("%d rows from %d entries", len(rows), len(entries))
-	}
-	var withLastN, playing int
+	league := rosterLeague()
+	league.SeasonID, league.ScoringPeriodID = season, day
+	rows := rosterRows(entries, league)
+	var players, withLastN, playing int
 	for i, r := range rows {
+		if !r.empty {
+			players++
+		}
 		if i > 0 && r.section < rows[i-1].section {
 			t.Errorf("%s comes after %s, want starters, then bench, then IR", r.name, rows[i-1].name)
 		}
@@ -463,6 +482,9 @@ func TestRosterRowsFromLiveFixture(t *testing.T) {
 		if r.playing {
 			playing++
 		}
+	}
+	if players != len(entries) {
+		t.Errorf("%d player rows from %d entries", players, len(entries))
 	}
 	if withLastN == 0 {
 		t.Error("no player has last 7, 15, and 30 day averages; is the fixture stale?")
@@ -480,16 +502,29 @@ func TestRosterFitsTheWindow(t *testing.T) {
 }
 
 func TestRosterFitsTheWindowWithEveryStarterPlaying(t *testing.T) {
+	checkFits(t, rosterPage(t, rosterLeague(), myRoster(fullRoster(0)...)).View().Content, 30)
+}
+
+func TestRosterFitsTheWindowWithTwoStartersBenched(t *testing.T) {
+	checkFits(t, rosterPage(t, rosterLeague(), myRoster(fullRoster(2)...)).View().Content, 30)
+}
+
+// fullRoster fills every starter slot with a player whose game is on,
+// puts three more on the bench and two on IR, then moves the last
+// benched starters to the bench, which leaves their slots empty.
+func fullRoster(benched int) []espn.RosterEntry {
 	var entries []espn.RosterEntry
 	for i, slot := range []int{0, 1, 2, 3, 4, 5, 6, 11, 11, 11} {
+		if i >= 10-benched {
+			slot = espn.SlotBench
+		}
 		entries = append(entries, rostered(slot, fmt.Sprintf("Starter %d", i), "ACTIVE",
 			split("002027", 30), split("012027", 30+float64(i)), game(rosterDay, 25)))
 	}
 	for _, name := range []string{"Bench A", "Bench B", "Bench C"} {
 		entries = append(entries, rostered(12, name, "ACTIVE", split("002027", 20), split("012027", 25)))
 	}
-	entries = append(entries, rostered(13, "Hurt A", "OUT"), rostered(13, "Hurt B", "OUT"))
-	checkFits(t, rosterPage(t, rosterLeague(), myRoster(entries...)).View().Content, 30)
+	return append(entries, rostered(13, "Hurt A", "OUT"), rostered(13, "Hurt B", "OUT"))
 }
 
 // checkFits counts rows as the terminal does, so a newline after the
@@ -535,13 +570,20 @@ func TestRosterLineupShowsSectionsAvgAndToday(t *testing.T) {
 	want := []string{
 		"Avg Today",
 		"PG Point Guy 35.6 17.5",
+		"SG Empty",
+		"SF Empty",
+		"PF Empty",
 		"C Rookie Guy - 12",
-		"",
+		"G Empty",
+		"F Empty",
+		"UT Empty",
+		"UT Empty",
+		"UT Empty",
 		"Bench",
 		"BE Bench Guy 28.3 -",
-		"",
 		"Injured reserve",
 		"IR Hurt Guy OUT 43.2 0",
+		"IR Empty",
 	}
 	if !slices.Equal(lineup, want) {
 		t.Errorf("lineup =\n%s\nwant\n%s", strings.Join(lineup, "\n"), strings.Join(want, "\n"))
