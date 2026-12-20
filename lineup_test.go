@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -390,9 +391,10 @@ func TestFailedMoveShowsESPNsReasonInRed(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("no move sent")
 	}
+	before := m.(model).pending
 	m, cmd = m.Update(cmd())
-	if cmd != nil {
-		t.Error("a failed move started a refetch")
+	if cmd == nil || m.(model).pending <= before {
+		t.Error("a failed move started no refresh")
 	}
 	raw := strings.Split(m.View().Content, "\n")[statusRowIndex]
 	if got := ansi.Strip(raw); !strings.Contains(got, "Big Man is not eligible for the PG slot.") {
@@ -452,5 +454,44 @@ func TestOpenBenchSeatShowsOnlyWhileHoldingAPlayerWhoCanGoThere(t *testing.T) {
 	}
 	if strings.Contains(words(view(m)), "BE Empty") {
 		t.Error("holding a bench player shows an open bench seat")
+	}
+}
+
+func TestEscWhileSavingDoesNotQuit(t *testing.T) {
+	_, srv := newESPNServer(t, 200, executed)
+	m, _ := pressAll(lineupPage(t, srv), enterKey, downKey, enterKey)
+	if !strings.Contains(statusRow(m), "Moving") {
+		t.Fatalf("status line = %q, want a move saving", statusRow(m))
+	}
+	if _, cmd := m.Update(escKey); cmd != nil {
+		t.Error("esc while a move is saving returned a command, want nothing")
+	}
+}
+
+func TestLeavingMyRosterPutsBackTheHeldPlayer(t *testing.T) {
+	_, srv := newESPNServer(t, 200, executed)
+	m := press(lineupPage(t, srv), enterKey, tabKey, shiftTabKey)
+	if got := heldName(m); got != "" {
+		t.Errorf("after leaving My Roster and coming back, %q is held", got)
+	}
+}
+
+func TestSnapshotLineupCannotBeEdited(t *testing.T) {
+	_, srv := newESPNServer(t, 200, executed)
+	page := lineupPage(t, srv).(model)
+	page.savedAt = page.rosters.asOf
+	m, cmd := pressAll(page, enterKey)
+	if got := heldName(m); got != "" || cmd != nil {
+		t.Errorf("picked up %q from the saved snapshot", got)
+	}
+	if got := statusRow(m); !strings.Contains(got, "Waiting for the live lineup") {
+		t.Errorf("status line = %q, want the wait message", got)
+	}
+}
+
+func TestOlderFetchDoesNotReplaceNewerData(t *testing.T) {
+	newer := result[int]{val: 2, asOf: fetchedAt}
+	if got := apply(newer, fetched[int]{val: 1, at: fetchedAt.Add(-time.Second)}); got.val != 2 || got.err != nil {
+		t.Errorf("a request started before the held value replaced it: %+v", got)
 	}
 }

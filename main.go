@@ -43,15 +43,21 @@ type result[T any] struct {
 	err  error
 }
 
-// fetched is the message a fetch sends back to Update.
+// fetched is the message a fetch sends back to Update. at is when its
+// request started.
 type fetched[T any] struct {
 	val T
 	err error
 	at  time.Time
 }
 
-// apply is the one merge rule: success replaces the value, failure keeps it.
+// apply is the one merge rule: success replaces the value, failure keeps
+// it, and a request that started before the value held is dropped, so a
+// slow fetch can't undo a newer one, such as the refetch after a lineup move.
 func apply[T any](r result[T], f fetched[T]) result[T] {
+	if f.at.Before(r.asOf) {
+		return r
+	}
 	if f.err != nil {
 		r.err = f.err
 		return r
@@ -68,8 +74,9 @@ func land[T any](m *model, r *result[T], f fetched[T]) (tea.Model, tea.Cmd) {
 
 func fetch[T any](get func(context.Context) (T, error)) tea.Cmd {
 	return func() tea.Msg {
+		at := time.Now()
 		val, err := get(context.Background())
-		return fetched[T]{val: val, err: err, at: time.Now()}
+		return fetched[T]{val: val, err: err, at: at}
 	}
 }
 
@@ -206,9 +213,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m.refresh(scopeFull)
 			}
 		case "tab":
-			m.activeTab = (m.activeTab + 1) % len(tabs)
+			m = m.openTab((m.activeTab + 1) % len(tabs))
 		case "shift+tab":
-			m.activeTab = (m.activeTab - 1 + len(tabs)) % len(tabs)
+			m = m.openTab((m.activeTab - 1 + len(tabs)) % len(tabs))
 		case "w":
 			// Held keys repeat their press, so with release events the
 			// press only sets showWeek and the release clears it.
@@ -220,11 +227,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		default:
 			// "1" jumps to the first tab, "2" to the second, and so on.
 			if n, err := strconv.Atoi(key); err == nil && n >= 1 && n <= len(tabs) {
-				m.activeTab = n - 1
+				m = m.openTab(n - 1)
 			}
 		}
 	}
 	return m, nil
+}
+
+// openTab switches to tab i. Leaving My Roster puts back a held player.
+func (m model) openTab(i int) model {
+	m.activeTab = i
+	if m.edit.step == holding {
+		m.edit.step = browsing
+	}
+	return m
 }
 
 var (

@@ -136,10 +136,12 @@ func rosterKeys(m model, key string) (next model, cmd tea.Cmd, handled bool) {
 	case "enter":
 		m, cmd = m.pressEnter(rows)
 	case "esc":
-		if m.edit.step != holding {
+		switch m.edit.step {
+		case browsing:
 			return m, nil, false
+		case holding:
+			m.edit.step = browsing
 		}
-		m.edit.step = browsing
 	default:
 		return m, nil, false
 	}
@@ -155,6 +157,8 @@ func (m model) pressEnter(rows []rosterRow) (model, tea.Cmd) {
 	switch m.edit.step {
 	case browsing:
 		switch {
+		case !m.savedAt.IsZero() && !m.rosters.asOf.After(m.savedAt):
+			m.edit.err = "Waiting for the live lineup…"
 		case target.empty:
 			m.edit.err = "Nobody is in that slot."
 		case target.locked:
@@ -190,14 +194,16 @@ func (m model) sendMoves(moves []espn.LineupMove) tea.Cmd {
 	}
 }
 
-// onMoved ends the move. A failed move shows ESPN's reason. A done move
-// refetches today's rosters and box scores, so My Roster and My Matchup
-// both show the new lineup, and the end of that fetch saves the snapshot.
+// onMoved ends the move. A done move refetches today's rosters and box
+// scores, so My Roster and My Matchup both show the new lineup, and the end
+// of that fetch saves the snapshot. A failed move shows ESPN's reason and
+// refetches the league too, since ESPN often refuses a move made from stale
+// data: yesterday's day, or a game that has since started.
 func (m model) onMoved(msg moved) (model, tea.Cmd) {
 	m.edit.step, m.edit.moving = browsing, ""
 	if msg.err != nil {
 		m.edit.err = msg.err.Error()
-		return m, nil
+		return m.refresh(scopeFull)
 	}
 	cmds := m.fetchToday(m.league.val)
 	m.pending += len(cmds)

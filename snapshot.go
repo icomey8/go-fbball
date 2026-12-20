@@ -17,7 +17,7 @@ import (
 
 // snapshotVersion changes whenever a snapshot field changes, so a file
 // written by an older build loads as no snapshot.
-const snapshotVersion = 1
+const snapshotVersion = 2
 
 // snapshot is every startup dataset from the last run that loaded all of them.
 type snapshot struct {
