@@ -14,21 +14,25 @@ import (
 func viewMyMatchup(m model) string {
 	return render(m.league, "league", func(league espn.League) string {
 		return render(m.matchups, "matchups", func(matchups []espn.Matchup) string {
-			mode, hint := "today", "hold w: week"
-			if m.showWeek {
-				mode = "week"
-			}
-			if !m.keyReleases {
-				hint = "w: toggle week"
-			}
-			head := "Player points: " + mode + " · " + hint + "\n\n"
 			mine, theirs, ok := myMatchup(matchups, myTeamID(league, m.client.Creds.SWID))
 			if !ok {
-				return head + "Your team has no matchup this week.\n"
+				return "Your team has no matchup this week.\n"
 			}
-			return head + m.headToHead(league, mine, theirs)
+			return m.headToHead(league, mine, theirs)
 		})
 	})
+}
+
+// matchupHints is My Matchup's footer key: hold w for the week's points,
+// or, in a terminal without key release events, press w to switch.
+func matchupHints(m model) []keyHint {
+	switch {
+	case m.keyReleases:
+		return []keyHint{{"hold w", "week"}}
+	case m.showWeek:
+		return []keyHint{{"w", "today"}}
+	}
+	return []keyHint{{"w", "week"}}
 }
 
 // myMatchup is my side of this week's matchup and the opponent's, which is
