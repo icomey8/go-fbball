@@ -2,7 +2,11 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"strings"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"fbball_tui/espn"
 )
@@ -17,17 +21,14 @@ func viewMyMatchup(m model) string {
 			if !m.keyReleases {
 				hint = "w: toggle week"
 			}
-			return "Player points: " + mode + " · " + hint + "\n\n" + renderMyMatchup(matchups, league, myTeamID(league, m.client.Creds.SWID), m.showWeek)
+			head := "Player points: " + mode + " · " + hint + "\n\n"
+			mine, theirs, ok := myMatchup(matchups, myTeamID(league, m.client.Creds.SWID))
+			if !ok {
+				return head + "Your team has no matchup this week.\n"
+			}
+			return head + m.headToHead(league, mine, theirs)
 		})
 	})
-}
-
-func renderMyMatchup(matchups []espn.Matchup, league espn.League, myID int, week bool) string {
-	mine, theirs, ok := myMatchup(matchups, myID)
-	if !ok {
-		return "Your team has no matchup this week.\n"
-	}
-	return renderHeadToHead(league, mine, theirs, week)
 }
 
 // myMatchup is my side of this week's matchup and the opponent's, which is
@@ -44,93 +45,253 @@ func myMatchup(matchups []espn.Matchup, myID int) (mine espn.MatchupSide, theirs
 	return espn.MatchupSide{}, nil, false
 }
 
-func renderHeadToHead(league espn.League, mine espn.MatchupSide, theirs *espn.MatchupSide, week bool) string {
-	var b strings.Builder
-	column := "Today"
-	if week {
-		column = "Week"
-	}
-	header := fmt.Sprintf("%-*s %s", slotWidth, "Slot", lineupCell("Player", column))
-	myName := teamName(league.Teams, mine.TeamID)
-	if theirs == nil {
-		fmt.Fprintf(&b, "%s  Bye this week\n%s\n%s\n", myName, scoreLines(league.ScoringPeriodID, mine), header)
-		for _, row := range lineupCells(mine, week) {
-			fmt.Fprintln(&b, row)
-		}
-		return b.String()
-	}
-
-	fmt.Fprintf(&b, "%s  vs  %s\n%s\n", myName, teamName(league.Teams, theirs.TeamID), scoreLines(league.ScoringPeriodID, mine, *theirs))
-	fmt.Fprintf(&b, "%s │ %s\n", header, header)
-	left, right := lineupCells(mine, week), lineupCells(*theirs, week)
-	for i := range max(len(left), len(right)) {
-		l, r := strings.Repeat(" ", len(header)), ""
-		if i < len(left) {
-			l = left[i]
-		}
-		if i < len(right) {
-			r = right[i]
-		}
-		fmt.Fprintf(&b, "%s │ %s\n", l, r)
-	}
-	return b.String()
+// matchupRow is one player of one side's lineup.
+type matchupRow struct {
+	slotID  int
+	section section
+	name    string
+	status  string
+	player  int
+	proTeam int
+	points  float64
+	scored  bool
 }
 
-func scoreLines(today int, sides ...espn.MatchupSide) string {
-	lines := []struct {
-		label  string
-		scores []string
-	}{{label: "Week"}, {label: "Today"}}
-	width := 0
-	for _, s := range sides {
-		for i, pts := range []float64{s.TotalPointsLive, s.PointsByScoringPeriod[today]} {
-			score := fmt.Sprintf("%.1f", pts)
-			lines[i].scores = append(lines[i].scores, score)
-			width = max(width, len(score))
-		}
+// matchupRows is a side's lineup in slot order with each player's points
+// today or this week. A player has no points today until his game tips
+// off. ESPN's RosterForMatchupPeriod holds only the players who scored in
+// the matchup, so a player missing from it has no points this week.
+func matchupRows(s espn.MatchupSide, scoringPeriod int, week bool) []matchupRow {
+	weekPoints := map[int]float64{}
+	for _, e := range s.RosterForMatchupPeriod.Entries {
+		weekPoints[e.PlayerID] = e.PlayerPoolEntry.AppliedStatTotal
 	}
-	var b strings.Builder
-	for _, l := range lines {
-		fmt.Fprintf(&b, "%-8s", l.label)
-		for i, score := range l.scores {
-			if i > 0 {
-				b.WriteString(" - ")
-			}
-			fmt.Fprintf(&b, "%*s", width, score)
-		}
-		b.WriteString("\n")
-	}
-	return b.String()
-}
-
-// ESPN's RosterForMatchupPeriod holds only the players who scored in the
-// matchup, so a player missing from it shows "-".
-func lineupCells(s espn.MatchupSide, week bool) []string {
-	scored := s.RosterForCurrentScoringPeriod.Entries
-	if week {
-		scored = s.RosterForMatchupPeriod.Entries
-	}
-	points := map[int]float64{}
-	for _, e := range scored {
-		points[e.PlayerID] = e.PlayerPoolEntry.AppliedStatTotal
-	}
-	var cells []string
+	var rows []matchupRow
 	for _, e := range byLineupSlot(s.RosterForCurrentScoringPeriod.Entries) {
-		pts := "-"
-		if p, ok := points[e.PlayerID]; ok {
-			pts = fmt.Sprintf("%.1f", p)
+		p := e.PlayerPoolEntry.Player
+		r := matchupRow{slotID: e.LineupSlotID, name: p.FullName, status: p.InjuryLabel(), player: e.PlayerID, proTeam: p.ProTeamID}
+		switch e.LineupSlotID {
+		case espn.SlotBench:
+			r.section = bench
+		case espn.SlotIR:
+			r.section = ir
 		}
-		cells = append(cells, slotLabel(espn.LineupSlots[e.LineupSlotID], slotWidth)+" "+lineupCell(e.PlayerPoolEntry.Player.FullName, pts))
+		if week {
+			r.points, r.scored = weekPoints[e.PlayerID]
+		} else {
+			r.points, r.scored = p.GamePoints(scoringPeriod)
+		}
+		rows = append(rows, r)
 	}
-	return cells
+	return rows
 }
 
-func lineupCell(player, pts string) string {
-	return fmt.Sprintf("%-*.*s %*s", nameWidth, nameWidth, player, pointsWidth, pts)
+// pairs lines up two lineups, both in slot order, slot by slot. Players in
+// the same lineup slot pair in order, so the bench and IR pair by index,
+// and a slot one side fills more often gets a blank on the other side.
+func pairs(mine, theirs []matchupRow) [][2]*matchupRow {
+	var out [][2]*matchupRow
+	for i, j := 0, 0; i < len(mine) || j < len(theirs); {
+		var slot int
+		switch {
+		case i == len(mine):
+			slot = theirs[j].slotID
+		case j == len(theirs):
+			slot = mine[i].slotID
+		default:
+			slot = min(mine[i].slotID, theirs[j].slotID)
+		}
+		var p [2]*matchupRow
+		if i < len(mine) && mine[i].slotID == slot {
+			p[0] = &mine[i]
+			i++
+		}
+		if j < len(theirs) && theirs[j].slotID == slot {
+			p[1] = &theirs[j]
+			j++
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
+// A row is my half, the slot badge between two gaps, and their half. Each
+// half is the name, the game tag, the injury status, and the points, which
+// take the rest of the half so that they sit beside the badge.
 const (
-	slotWidth   = len("SG/SF")
-	pointsWidth = 7
-	nameWidth   = 28
+	badgeGap     = "  "
+	centerWidth  = slotCellWidth + 2*len(badgeGap)
+	myHalf       = (appWidth - centerWidth) / 2
+	theirHalf    = appWidth - centerWidth - myHalf
+	rowNameWidth = 22
+	tagWidth     = len("2OT 10:48") + 2
+	rowStatus    = len("SUSP")
 )
+
+var (
+	accent      = lipgloss.NewStyle().Foreground(orange).Bold(true)
+	theirAccent = lipgloss.NewStyle().Foreground(lipgloss.Color("#89B4FA")).Bold(true)
+	liveClock   = lipgloss.NewStyle().Foreground(lipgloss.Color("#F9E2AF"))
+	winner      = green.Bold(true)
+)
+
+func (m model) headToHead(league espn.League, mine espn.MatchupSide, theirs *espn.MatchupSide) string {
+	today := league.ScoringPeriodID
+	var b strings.Builder
+	myScore, myToday := oneDecimal(mine.TotalPointsLive), oneDecimal(mine.PointsByScoringPeriod[today])+" today"
+	b.WriteString(accent.Render(fmt.Sprintf("%-*s%s", myHalf-len(myScore), cut(teamName(league.Teams, mine.TeamID), myHalf-len(myScore)-1), myScore)))
+	if theirs == nil {
+		b.WriteString(strings.Repeat(" ", centerWidth) + faint.Render(fmt.Sprintf("%*s", theirHalf, "Bye this week")) + "\n")
+		b.WriteString(faint.Render(fmt.Sprintf("%*s", myHalf, myToday)) + "\n")
+	} else {
+		theirScore, theirToday := oneDecimal(theirs.TotalPointsLive), "today "+oneDecimal(theirs.PointsByScoringPeriod[today])
+		b.WriteString(strings.Repeat(" ", centerWidth) +
+			theirAccent.Render(fmt.Sprintf("%s%*s", theirScore, theirHalf-len(theirScore), cut(teamName(league.Teams, theirs.TeamID), theirHalf-len(theirScore)-1))) + "\n")
+		b.WriteString(faint.Render(fmt.Sprintf("%*s", myHalf, myToday)) + strings.Repeat(" ", centerWidth) + faint.Render(theirToday) + "\n")
+		b.WriteString(tug(mine.TotalPointsLive, theirs.TotalPointsLive) + "\n")
+	}
+
+	myRows := matchupRows(mine, today, m.showWeek)
+	var theirRows []matchupRow
+	if theirs != nil {
+		theirRows = matchupRows(*theirs, today, m.showWeek)
+	}
+	games := map[int]espn.Game{}
+	for _, g := range m.games.val {
+		for _, t := range g.Teams {
+			games[t] = g
+		}
+	}
+	tag := func(r *matchupRow, mirror bool) string {
+		if r == nil {
+			return ""
+		}
+		g, ok := games[r.proTeam]
+		if !ok || r.section == ir {
+			return ""
+		}
+		return gameTag(g, m.onCourt.val, r.player, mirror)
+	}
+	labels := map[section]string{bench: "Bench", ir: "Injured reserve"}
+	current := starters
+	for _, p := range pairs(myRows, theirRows) {
+		row := p[0]
+		if row == nil {
+			row = p[1]
+		}
+		if row.section != current {
+			current = row.section
+			b.WriteString(faint.Render(lipgloss.PlaceHorizontal(appWidth, lipgloss.Center, "┄┄┄  "+labels[current]+"  ┄┄┄")) + "\n")
+		}
+		myPts, theirPts := pointCells(p[0], p[1])
+		b.WriteString(half(p[0], tag(p[0], false), myPts, myHalf, false) + badgeGap + slotCell(espn.LineupSlots[row.slotID], m.badges) + badgeGap +
+			half(p[1], tag(p[1], true), theirPts, theirHalf, true) + "\n")
+	}
+	return b.String()
+}
+
+// half is one side's part of a row, mirrored on their side so that the
+// name is at the outer edge and the points are beside the badge.
+func half(r *matchupRow, tag, pts string, width int, mirror bool) string {
+	if r == nil {
+		return strings.Repeat(" ", width)
+	}
+	align, inner := lipgloss.Left, lipgloss.Right
+	if mirror {
+		align, inner = lipgloss.Right, lipgloss.Left
+	}
+	nameStyle := lipgloss.NewStyle()
+	switch {
+	case r.section != starters:
+		nameStyle = faint
+	case r.status != "":
+		nameStyle = red.Bold(true)
+	}
+	name := lipgloss.PlaceHorizontal(rowNameWidth, align, nameStyle.Render(shorten(r.name, rowNameWidth)))
+	game := lipgloss.PlaceHorizontal(tagWidth, align, tag)
+	status := lipgloss.PlaceHorizontal(rowStatus, align, statusStyle(r.status).Render(r.status))
+	points := lipgloss.PlaceHorizontal(width-rowNameWidth-tagWidth-rowStatus-2, inner, pts)
+	if mirror {
+		return points + status + " " + game + " " + name
+	}
+	return name + " " + game + " " + status + points
+}
+
+// pointCells styles the points of a row's two players: the higher bold
+// green and the lower faint. A player with no points shows a faint "-".
+func pointCells(mine, theirs *matchupRow) (string, string) {
+	text := func(r *matchupRow) string {
+		switch {
+		case r == nil:
+			return ""
+		case !r.scored:
+			return faint.Render("-")
+		}
+		return oneDecimal(r.points)
+	}
+	if mine == nil || theirs == nil || !mine.scored || !theirs.scored || mine.points == theirs.points {
+		return text(mine), text(theirs)
+	}
+	if mine.points > theirs.points {
+		return winner.Render(text(mine)), faint.Render(text(theirs))
+	}
+	return faint.Render(text(mine)), winner.Render(text(theirs))
+}
+
+// gameTag is a player's game: the tip-off time before it, "Final" after
+// it, and while it is live the period and clock beside a dot that is solid
+// while he is on the floor and hollow while he sits. A player missing from
+// the game's box score gets no dot.
+func gameTag(g espn.Game, onCourt map[int]bool, player int, mirror bool) string {
+	switch g.State {
+	case espn.GamePre:
+		return faint.Render(g.Start.Local().Format("3:04pm"))
+	case espn.GameFinal:
+		return faint.Render("Final")
+	}
+	when := periodName(g.Period) + " " + g.Clock
+	switch {
+	case g.Break && g.Period == 2:
+		when = "Half"
+	case g.Break:
+		when = "End " + periodName(g.Period)
+	}
+	dot := " "
+	if on, ok := onCourt[player]; ok {
+		dot = faint.Render("○")
+		if on {
+			dot = green.Render("●")
+		}
+	}
+	if mirror {
+		return liveClock.Render(when) + " " + dot
+	}
+	return dot + " " + liveClock.Render(when)
+}
+
+// periodName is "Q1" to "Q4", then "OT", "2OT", and so on.
+func periodName(period int) string {
+	switch {
+	case period <= 4:
+		return fmt.Sprintf("Q%d", period)
+	case period == 5:
+		return "OT"
+	}
+	return fmt.Sprintf("%dOT", period-4)
+}
+
+// tug is a bar across the page split by each side's share of the week's
+// points: mine in the accent, theirs in their color.
+func tug(mine, theirs float64) string {
+	share := 0.5
+	if mine+theirs > 0 {
+		share = max(0, min(1, mine/(mine+theirs)))
+	}
+	n := int(math.Round(share * float64(appWidth)))
+	return accent.Render(strings.Repeat("━", n)) + theirAccent.Render(strings.Repeat("━", appWidth-n))
+}
+
+// cut shortens a team name to width cells.
+func cut(name string, width int) string {
+	return ansi.Truncate(name, width, "…")
+}
