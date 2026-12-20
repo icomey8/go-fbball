@@ -116,7 +116,10 @@ type PoolPlayer struct {
 	OnTeamID         int     `json:"onTeamId"` // 0 when not rostered
 	Status           string  `json:"status"`   // "ONTEAM", "FREEAGENT", "WAIVERS"
 	AppliedStatTotal float64 `json:"appliedStatTotal"`
-	Player           Player  `json:"player"`
+	// LineupLocked is true once his game today has started: his lineup
+	// slot can't change until tomorrow. Only roster entries carry it.
+	LineupLocked bool   `json:"lineupLocked"`
+	Player       Player `json:"player"`
 }
 
 type Player struct {

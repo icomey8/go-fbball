@@ -39,7 +39,7 @@ func serverClient(t *testing.T, handler http.HandlerFunc) *Client {
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	c := NewClient(Credentials{EspnS2: "fake-s2", SWID: "{FAKE-SWID}", LeagueID: 123}, 2027)
-	c.BaseURL = srv.URL
+	c.BaseURL, c.WriteURL = srv.URL, srv.URL
 	return c
 }
 
