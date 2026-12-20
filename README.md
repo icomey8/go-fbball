@@ -14,5 +14,3 @@ A terminal app for an ESPN fantasy basketball league. It shows your matchup, ros
 | `enter` | On My Roster, pick up the player under the cursor, then press it again on a slot to move him there. A player in that slot swaps with him. The `Bench` label is the slot for moving a starter to the bench. |
 | `esc` | On My Roster, put a picked-up player back. Anywhere else, quit. |
 | `q`, `ctrl+c` | Quit |
-
-A player whose game has started can't move, and slots a picked-up player can't go to are faint. When ESPN refuses a move, the line under the tabs shows ESPN's reason in red.

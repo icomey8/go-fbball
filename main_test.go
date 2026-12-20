@@ -509,9 +509,6 @@ func TestRosterFitsTheWindowWithTwoStartersBenched(t *testing.T) {
 	checkFits(t, rosterPage(t, rosterLeague(), myRoster(fullRoster(2)...)).View().Content, 30)
 }
 
-// fullRoster fills every starter slot with a player whose game is on,
-// puts three more on the bench and two on IR, then moves the last
-// benched starters to the bench, which leaves their slots empty.
 func fullRoster(benched int) []espn.RosterEntry {
 	var entries []espn.RosterEntry
 	for i, slot := range []int{0, 1, 2, 3, 4, 5, 6, 11, 11, 11} {
