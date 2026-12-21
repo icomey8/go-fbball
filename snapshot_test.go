@@ -26,7 +26,7 @@ func testSnapshot() snapshot {
 		SavedAt:  evening.Add(-3 * time.Hour).UTC(),
 		League:   espn.League{SeasonID: 2027, Teams: []espn.Team{team(myTeam, 1, "My Team", "{ME}")}},
 		Matchups: []espn.Matchup{{Home: side(myTeam, 101)}},
-		FreeAgents: []espn.PoolPlayer{freeAgent("Pickup Option", 1, 13, 50,
+		FreeAgents: []espn.PoolPlayer{freeAgent("Pickup Option", []int{atPG}, 13, 50,
 			espn.StatSplit{ID: "002027", Stats: espn.StatLine{35: math.Inf(1)}})},
 	}
 }

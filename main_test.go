@@ -733,9 +733,18 @@ func lineWith(s, sub string) string {
 	return ""
 }
 
-func freeAgent(name string, pos, proTeam int, owned float64, splits ...espn.StatSplit) espn.PoolPlayer {
+// The lineup slots of the five positions, for a free agent's eligibility.
+const (
+	atPG = iota
+	atSG
+	atSF
+	atPF
+	atC
+)
+
+func freeAgent(name string, slots []int, proTeam int, owned float64, splits ...espn.StatSplit) espn.PoolPlayer {
 	return espn.PoolPlayer{Player: espn.Player{
-		FullName: name, DefaultPositionID: pos, ProTeamID: proTeam,
+		FullName: name, EligibleSlots: slots, ProTeamID: proTeam,
 		Ownership: espn.Ownership{PercentOwned: owned}, Stats: splits,
 	}}
 }
@@ -746,44 +755,302 @@ func split(id string, avg float64) espn.StatSplit {
 	return espn.StatSplit{ID: id, AppliedAverage: avg, Stats: espn.StatLine{statGamesPlayed: 1}}
 }
 
-func freeAgentsTab(t *testing.T, players ...espn.PoolPlayer) string {
+// rated is a free agent at C with these season and last 7 averages,
+// percent owned, and ownership change.
+func rated(name string, avg, l7, owned, change float64) espn.PoolPlayer {
+	p := freeAgent(name, []int{atC}, 13, owned, split("002027", avg), split("012027", l7))
+	p.Player.Ownership.PercentChange = change
+	return p
+}
+
+// freeAgentsPage is the Free Agents tab once the league, my roster, and
+// these free agents have loaded.
+func freeAgentsPage(t *testing.T, mine []espn.RosterEntry, players ...espn.PoolPlayer) tea.Model {
 	t.Helper()
-	m, cmd := newTestModel().Update(fetched[espn.League]{at: fetchedAt, val: espn.League{SeasonID: 2027}})
+	m, cmd := newTestModel().Update(fetched[espn.League]{at: fetchedAt, val: rosterLeague()})
 	if cmd == nil {
 		t.Fatal("league arrived but no free agents fetch started")
 	}
+	m, _ = m.Update(fetched[[]espn.TeamRoster]{at: fetchedAt, val: []espn.TeamRoster{myRoster(mine...)}})
 	m, _ = m.Update(fetched[[]espn.PoolPlayer]{at: fetchedAt, val: players})
-	return view(openTab(m, "Free Agents"))
+	return openTab(m, "Free Agents")
 }
 
-func TestFreeAgentsListInGivenOrderWithSeasonAverage(t *testing.T) {
-	got := freeAgentsTab(t,
-		freeAgent("Most Owned", 1, 13, 71.56, split("002026", 32.5), split("002027", 29.7), split("102027", 36.0)),
-		freeAgent("Less Owned", 5, 2, 8.4, split("002027", 12.3)),
-	)
-	most, less := strings.Index(got, "Most Owned"), strings.Index(got, "Less Owned")
-	if most < 0 || less < 0 || most > less {
-		t.Fatalf("want Most Owned above Less Owned:\n%s", got)
-	}
-	row := strings.Fields(lineWith(got, "Most Owned"))
-	if want := []string{"Most", "Owned", "PG", "LAL", "71.6%", "29.7"}; strings.Join(row, " ") != strings.Join(want, " ") {
-		t.Errorf("row = %v, want %v (this season's average, not last season's or the projection)", row, want)
-	}
-	if row := strings.Fields(lineWith(got, "Less Owned")); strings.Join(row, " ") != "Less Owned C BOS 8.4% 12.3" {
-		t.Errorf("row = %v, want position C, team BOS, owned and average", row)
-	}
-}
-
-func TestFreeAgentWithoutSeasonGamesShowsDash(t *testing.T) {
-	got := freeAgentsTab(t,
-		freeAgent("Rookie Guy", 3, 9, 1.0, split("002026", 20), split("102027", 15)),
-		freeAgent("Sidelined Guy", 3, 9, 1.0, espn.StatSplit{ID: "002027"}),
-	)
-	for _, name := range []string{"Rookie Guy", "Sidelined Guy"} {
-		row := strings.Fields(lineWith(got, name))
-		if len(row) == 0 || row[len(row)-1] != "-" {
-			t.Errorf("row = %v, want the average column to be -", row)
+// listRows is each row of the free agents list as words, top to bottom,
+// and the row the cursor is on.
+func listRows(m tea.Model) (rows []string, selected string) {
+	for _, line := range strings.Split(view(m), "\n") {
+		cells := strings.Split(line, "│")
+		if len(cells) != 4 {
+			continue
 		}
+		cell := []rune(cells[1])[len(margin):]
+		mark, row := strings.TrimSpace(string(cell[:markWidth])), words(string(cell[markWidth:]))
+		if row == "" || strings.HasPrefix(row, "Player") {
+			continue
+		}
+		rows = append(rows, row)
+		if mark == "▸" {
+			selected = row
+		}
+	}
+	return rows, selected
+}
+
+// listNames is the first word of each row: the whole name of a player
+// named with one word.
+func listNames(m tea.Model) []string {
+	rows, _ := listRows(m)
+	names := make([]string, len(rows))
+	for i, r := range rows {
+		names[i], _, _ = strings.Cut(r, " ")
+	}
+	return names
+}
+
+// card is the Player panel's non-blank lines as words.
+func card(m tea.Model) []string {
+	var lines []string
+	for _, line := range panel(view(m), 1) {
+		if line = words(line); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+func keys(s string) []tea.KeyPressMsg {
+	var out []tea.KeyPressMsg
+	for _, r := range s {
+		out = append(out, tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	return out
+}
+
+func TestFreeAgentRowShowsPositionsTeamInjuryAveragesAndTrend(t *testing.T) {
+	riser := freeAgent("Wing Riser", []int{atSG, atSF, 5, 7, 11}, 13, 71.56,
+		split("002026", 40), split("002027", 29.7), espn.StatSplit{ID: "012027"}, split("022027", 31.04))
+	riser.Player.InjuryStatus = espn.InjuryOut
+	riser.Player.Ownership.PercentChange = 1.5
+	faller := freeAgent("Big Faller", []int{atPF, atC}, 2, 8.4, split("002026", 20), split("102027", 15))
+	faller.Player.Ownership.PercentChange = -2
+	flat := freeAgent("Flat Guard", []int{atPG}, 9, 1, split("002027", 12.3), split("012027", 10), split("022027", 11))
+	flat.Player.Ownership.PercentChange = 0.4
+
+	rows, _ := listRows(freeAgentsPage(t, nil, riser, faller, flat))
+	want := []string{
+		"Wing Riser SG/SF LAL OUT 29.7 - 31.0 71.6% ▲ 1.5",
+		"Flat Guard PG GSW 12.3 10.0 11.0 1.0% 0.4",
+		"Big Faller PF/C BOS - - - 8.4% ▼ 2.0",
+	}
+	if !slices.Equal(rows, want) {
+		t.Errorf("rows:\n%s\nwant (a missing average as -, never last season's or the projection):\n%s", strings.Join(rows, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestFreeAgentsPositionFilterKeepsEligiblePlayers(t *testing.T) {
+	m := freeAgentsPage(t, nil,
+		freeAgent("Point", []int{atPG}, 1, 1, split("002027", 40)),
+		freeAgent("Combo", []int{atPG, atSG}, 1, 1, split("002027", 30)),
+		freeAgent("Wing", []int{atSG, atSF}, 1, 1, split("002027", 20)),
+		freeAgent("Big", []int{atC}, 1, 1, split("002027", 10)),
+	)
+	for _, tt := range []struct {
+		presses int
+		want    []string
+	}{
+		{0, []string{"Point", "Combo", "Wing", "Big"}},
+		{1, []string{"Point", "Combo"}},
+		{1, []string{"Combo", "Wing"}},
+		{1, []string{"Wing"}},
+		{1, nil},
+		{1, []string{"Big"}},
+		{1, []string{"Point", "Combo", "Wing", "Big"}},
+	} {
+		m = press(m, keys(strings.Repeat("p", tt.presses))...)
+		if got := listNames(m); !slices.Equal(got, tt.want) {
+			t.Errorf("list = %v, want %v", got, tt.want)
+		}
+	}
+	m = press(m, downKey, downKey)
+	m = press(m, keys("p")...)
+	if _, selected := listRows(m); !strings.HasPrefix(selected, "Point ") {
+		t.Errorf("after a position change %q is selected, want the first row", selected)
+	}
+	m = press(m, keys("ppp")...)
+	if got := card(m); len(got) == 0 || got[0] != "No players match" {
+		t.Errorf("with no PF free agents the card is %v, want No players match", got)
+	}
+}
+
+func TestFreeAgentsSortCyclesAvgL7OwnTrend(t *testing.T) {
+	m := freeAgentsPage(t, nil,
+		rated("Steady", 30, 20, 10, 0),
+		rated("Hot", 20, 40, 5, -3),
+		rated("Popular", 10, 10, 90, 1),
+		rated("Rising", 25, 15, 1, 8),
+		freeAgent("Unseen", []int{atC}, 1, 50),
+	)
+	for _, want := range [][]string{
+		{"Steady", "Rising", "Hot", "Popular", "Unseen"},
+		{"Hot", "Steady", "Rising", "Popular", "Unseen"},
+		{"Popular", "Unseen", "Steady", "Hot", "Rising"},
+		{"Rising", "Popular", "Steady", "Unseen", "Hot"},
+	} {
+		if got := listNames(m); !slices.Equal(got, want) {
+			t.Errorf("list = %v, want %v", got, want)
+		}
+		m = press(m, keys("s")...)
+	}
+}
+
+// numbered is n free agents at C named P01, P02, and so on, in that order
+// by season average.
+func numbered(n int) []espn.PoolPlayer {
+	var players []espn.PoolPlayer
+	for i := 1; i <= n; i++ {
+		players = append(players, rated(fmt.Sprintf("P%02d", i), float64(100-i), 0, 1, 0))
+	}
+	return players
+}
+
+func listTitleLine(m tea.Model) string {
+	return words(lineWith(view(m), "Free agents"))
+}
+
+func TestFreeAgentsListScrollsToKeepTheCursorShown(t *testing.T) {
+	m := freeAgentsPage(t, nil, numbered(25)...)
+	if got := listTitleLine(m); !strings.Contains(got, "Free agents · 25 · 1–17 ▼") {
+		t.Errorf("title = %q, want the count, the rows shown, and ▼ for more below", got)
+	}
+	m = press(m, slices.Repeat([]tea.KeyPressMsg{downKey}, 16)...)
+	if names := listNames(m); names[0] != "P01" {
+		t.Errorf("the cursor on the last row shown scrolled the list to %s", names[0])
+	}
+	m = press(m, downKey)
+	names := listNames(m)
+	_, selected := listRows(m)
+	if len(names) != faListRows || names[0] != "P02" || !strings.HasPrefix(selected, "P18 ") {
+		t.Errorf("one past the last row shown: rows %v with %q selected, want P02 to P18 with P18 selected", names, selected)
+	}
+	if got := listTitleLine(m); !strings.Contains(got, "2–18 ▲ ▼") {
+		t.Errorf("title = %q, want rows 2–18 with more above and below", got)
+	}
+	m = press(m, slices.Repeat([]tea.KeyPressMsg{downKey}, 20)...)
+	if _, selected := listRows(m); !strings.HasPrefix(selected, "P25 ") {
+		t.Errorf("selected %q at the bottom, want P25", selected)
+	}
+	if got := listTitleLine(m); !strings.Contains(got, "9–25 ▲") || strings.Contains(got, "▼") {
+		t.Errorf("title = %q at the bottom, want 9–25 with more above only", got)
+	}
+	if got := card(m); got[0] != "P25" {
+		t.Errorf("card shows %q, want the selected P25", got[0])
+	}
+	m = press(m, keys("s")...)
+	if _, selected := listRows(m); !strings.HasPrefix(selected, "P01 ") {
+		t.Errorf("after a sort change %q is selected, want the first row", selected)
+	}
+}
+
+func TestFreeAgentsRefreshKeepsTheCursorInTheList(t *testing.T) {
+	m := freeAgentsPage(t, nil, numbered(25)...)
+	m = press(m, slices.Repeat([]tea.KeyPressMsg{downKey}, 20)...)
+	m, _ = m.Update(fetched[[]espn.PoolPlayer]{at: fetchedAt.Add(time.Minute), val: numbered(5)})
+	names := listNames(m)
+	if _, selected := listRows(m); len(names) != 5 || !strings.HasPrefix(selected, "P05 ") {
+		t.Errorf("after the list shrank to 5: rows %v with %q selected, want all 5 with P05 selected", names, selected)
+	}
+	if got := card(m); got[0] != "P05" {
+		t.Errorf("card shows %q, want P05", got[0])
+	}
+	checkFits(t, m.View().Content, 30)
+}
+
+func TestFreeAgentsPageFitsTheWindow(t *testing.T) {
+	long := freeAgent("Free Agent With A Name Far Too Long For Any Column", []int{atPG, atSG, atSF, atPF, atC}, 1, 100, split("002027", 100))
+	long.Player.InjuryStatus = "SUSPENSION"
+	long.Player.Ownership.PercentChange = -12.5
+	m := freeAgentsPage(t, []espn.RosterEntry{onSlots(11, "Roster Player With A Very Long Name", []int{atPG}, 1)}, append(numbered(49), long)...)
+	got := m.View().Content
+	checkFits(t, got, 30)
+	if lines := strings.Split(got, "\n"); len(lines) != 30 {
+		t.Errorf("page is %d lines, want the full 30 so the footer sits at the bottom", len(lines))
+	}
+}
+
+// statLine is a split with these games played and per-game averages.
+func statLine(id string, gp, fpts float64, avg espn.StatLine) espn.StatSplit {
+	return espn.StatSplit{ID: id, AppliedAverage: fpts, Stats: espn.StatLine{statGamesPlayed: gp}, AverageStats: avg}
+}
+
+func TestFreeAgentCardShowsTheChosenSplitsStatline(t *testing.T) {
+	center := freeAgent("Aday Mara", []int{atC}, 25, 30.8,
+		statLine("002027", 21, 28.75, espn.StatLine{40: 23.62, 0: 11.1, 6: 8, 3: 2, 2: 0.24, 1: 1.8, 11: 1.6, 19: 0.6314, 20: 0.544, 17: 0}),
+		espn.StatSplit{ID: "032027"},
+		statLine("022027", 7, 38, espn.StatLine{40: 30, 0: 15, 6: 10, 3: 3, 2: 1, 1: 2, 11: 2, 19: 0.7, 20: 1, 17: 1}),
+	)
+	center.Player.InjuryStatus = "DAY_TO_DAY"
+	m := freeAgentsPage(t, nil, center)
+	got := card(m)
+	want := []string{
+		"Aday Mara DTD",
+		"C · OKC · 30.8% owned",
+		"Season L30 L15 L7",
+		"GP 21 MIN 23.6 FPTS 28.8",
+		"PTS 11.1 REB 8.0 AST 2.0",
+		"STL 0.2 BLK 1.8 TO 1.6",
+		"FG% .631 FT% .544 3PM 0.0",
+	}
+	if !slices.Equal(got[:min(len(got), len(want))], want) {
+		t.Errorf("card:\n%s\nwant it to start:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if got := card(press(m, keys("t")...)); !slices.Contains(got, "No games in this window") {
+		t.Errorf("L30 has no games, card:\n%s", strings.Join(got, "\n"))
+	}
+	got = card(press(m, keys("tt")...))
+	for _, line := range []string{"GP 7 MIN 30.0 FPTS 38.0", "FG% .700 FT% 1.000 3PM 1.0"} {
+		if !slices.Contains(got, line) {
+			t.Errorf("L15 card is missing %q:\n%s", line, strings.Join(got, "\n"))
+		}
+	}
+}
+
+// onSlots is a player on my roster in this lineup slot, eligible at these
+// slots, with this season average.
+func onSlots(slot int, name string, eligible []int, avg float64) espn.RosterEntry {
+	e := rostered(slot, name, "ACTIVE", split("002027", avg))
+	e.PlayerPoolEntry.Player.EligibleSlots = eligible
+	return e
+}
+
+func TestWouldReplaceListsSamePositionPlayersLowestAverageFirst(t *testing.T) {
+	unplayed := rostered(espn.SlotBench, "Never Played", "OUT")
+	unplayed.PlayerPoolEntry.Player.EligibleSlots = []int{atPF, atC}
+	mine := []espn.RosterEntry{
+		onSlots(4, "Best Center", []int{atC}, 40),
+		onSlots(11, "Mid Center", []int{atPF, atC}, 28.3),
+		onSlots(espn.SlotBench, "Weak Center", []int{atC}, 25.6),
+		onSlots(11, "Fine Center", []int{atC}, 30),
+		onSlots(espn.SlotIR, "Hurt Center", []int{atC}, 5),
+		onSlots(0, "Weak Guard", []int{atPG}, 10),
+		unplayed,
+	}
+	m := freeAgentsPage(t, mine, freeAgent("Pickup Center", []int{atC}, 25, 30, split("002027", 28.8)))
+	got := card(m)
+	i := slices.Index(got, "Would replace")
+	if i < 0 {
+		t.Fatalf("card has no Would replace:\n%s", strings.Join(got, "\n"))
+	}
+	want := []string{"BE Never Played -", "BE Weak Center 25.6 +3.2", "UT Mid Center 28.3 +0.5"}
+	if got := got[i+1:]; !slices.Equal(got, want) {
+		t.Errorf("Would replace:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestFreeAgentsFooterListsThePageKeys(t *testing.T) {
+	_, footer := headerAndFooter(freeAgentsPage(t, nil, numbered(1)...))
+	if !strings.HasPrefix(words(footer), "↑↓ select p pos s sort t stats tab next") {
+		t.Errorf("footer = %q, want the page keys before the keys every page has", footer)
 	}
 }
 

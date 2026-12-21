@@ -108,6 +108,7 @@ type model struct {
 	keyReleases  bool
 	badges       bool
 	edit         lineupEdit
+	fa           faView
 }
 
 // tab is one page of the app. view draws the page body below the tab bar.
@@ -125,7 +126,7 @@ type tab struct {
 var tabs = []tab{
 	{title: "My Matchup", view: viewMyMatchup, hints: matchupHints},
 	{title: "My Roster", view: viewRoster, keys: rosterKeys, hints: rosterHints},
-	{title: "Free Agents", view: viewFreeAgents},
+	{title: "Free Agents", view: viewFreeAgents, keys: freeAgentKeys, hints: freeAgentHints},
 	{title: "League", view: viewLeague},
 }
 
