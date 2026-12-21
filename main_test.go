@@ -173,6 +173,20 @@ func highlighted(m tea.Model) string {
 	return words(match[1])
 }
 
+// TestTabBarStartsAtThePageEdgeOnEveryTab checks that the tab bar's first
+// cell has a background on every tab, so its visible left edge lines up
+// with the footer chips and the page's boxes instead of sitting two blank
+// cells in.
+func TestTabBarStartsAtThePageEdgeOnEveryTab(t *testing.T) {
+	for _, tab := range tabs {
+		header := strings.Split(openTab(newTestModel(), tab.title).View().Content, "\n")[headerRow]
+		first := strings.TrimPrefix(header, sideMargin)
+		if !regexp.MustCompile(`^\x1b\[[0-9;]*48;2;[0-9;]+m `).MatchString(first) {
+			t.Errorf("on %s, the tab bar starts %q, want its first cell on a background", tab.title, first[:min(len(first), 40)])
+		}
+	}
+}
+
 func headerAndFooter(m tea.Model) (header, footer string) {
 	lines := strings.Split(strings.TrimSuffix(view(m), "\n"), "\n")
 	return lines[headerRow], lines[len(lines)-1]

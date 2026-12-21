@@ -247,8 +247,8 @@ var (
 	dim    = lipgloss.Color("#6C7086")
 
 	activeTabStyle = lipgloss.NewStyle().Background(orange).Foreground(lipgloss.Color("#1E1E2E")).Bold(true)
-	tabNumberStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#45475A"))
-	tabTitleStyle  = lipgloss.NewStyle().Foreground(dim)
+	tabNumberStyle = dimChip.Foreground(lipgloss.Color("#45475A"))
+	tabTitleStyle  = dimChip
 	leagueChip     = lipgloss.NewStyle().Background(lipgloss.Color("#313244")).Foreground(lipgloss.Color("#E6E6E6"))
 	keyChip        = lipgloss.NewStyle().Background(lipgloss.Color("#313244")).Foreground(orange).Bold(true)
 	dimChip        = lipgloss.NewStyle().Background(lipgloss.Color("#232634")).Foreground(dim)
