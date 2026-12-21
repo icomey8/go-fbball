@@ -32,6 +32,8 @@ const (
 	liveEvery = 60 * time.Second
 	// fullEvery is the longest wait between full rounds.
 	fullEvery = 15 * time.Minute
+	// manualGap is the shortest wait between a full round and a manual one.
+	manualGap = 15 * time.Second
 )
 
 // tickMsg starts the next round if n is still the latest tick scheduled.
@@ -173,6 +175,38 @@ func (m model) onTick(t tickMsg) (model, tea.Cmd) {
 		return m, nil
 	}
 	return m.refresh(scopeAt(time.Now(), m.lastFull))
+}
+
+// waitMsg redraws the wait note if n is still the latest tick scheduled.
+type waitMsg struct{ n int }
+
+// showWait puts the wait before r refreshes again on the status line.
+func (m model) showWait() (model, tea.Cmd) {
+	m.waitNote = true
+	m.waitN++
+	return m, m.nextWait()
+}
+
+// nextWait ticks when the countdown's whole seconds next change.
+func (m model) nextWait() tea.Cmd {
+	d := (manualGap - time.Since(m.lastFull)) % time.Second
+	if d <= 0 {
+		d += time.Second
+	}
+	n := m.waitN
+	return tea.Tick(d, func(time.Time) tea.Msg { return waitMsg{n} })
+}
+
+// onWait redraws the countdown, and ends it once r would refresh.
+func (m model) onWait(w waitMsg) (model, tea.Cmd) {
+	if w.n != m.waitN || !m.waitNote {
+		return m, nil
+	}
+	if time.Since(m.lastFull) >= manualGap {
+		m.waitNote = false
+		return m, nil
+	}
+	return m, m.nextWait()
 }
 
 // dribble is the live indicator's frames: a ball falling to the floor,
