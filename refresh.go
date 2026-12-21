@@ -32,6 +32,8 @@ const (
 	liveEvery = 60 * time.Second
 	// fullEvery is the longest wait between full rounds.
 	fullEvery = 15 * time.Minute
+	// manualGap is the shortest wait between a full round and a manual one.
+	manualGap = 15 * time.Second
 )
 
 // tickMsg starts the next round if n is still the latest tick scheduled.

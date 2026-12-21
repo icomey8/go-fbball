@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -110,6 +111,8 @@ type model struct {
 	keyReleases  bool
 	badges       bool
 	edit         lineupEdit
+	// note is a message for the status line until the next key press.
+	note string
 }
 
 // tab is one page of the app. view draws the page body below the tab bar.
@@ -199,6 +202,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.KeyPressMsg:
 		m.edit.err = ""
+		m.note = ""
 		if keys := tabs[m.activeTab].keys; keys != nil {
 			if next, cmd, handled := keys(m, msg.String()); handled {
 				return next, cmd
@@ -209,7 +213,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		case "r":
 			// A round in flight is already fetching; its end schedules the next.
-			if m.pending == 0 {
+			if m.pending > 0 {
+				break
+			}
+			if since := time.Since(m.lastFull); since < manualGap {
+				m.note = fmt.Sprintf("Refreshed %ds ago · r again in %ds", int(since.Seconds()), int(math.Ceil((manualGap - since).Seconds())))
+			} else {
 				return m.refresh(scopeFull)
 			}
 		case "tab":

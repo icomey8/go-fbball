@@ -138,6 +138,7 @@ func TestOnlyTheLatestTickStartsARound(t *testing.T) {
 
 func TestRefreshKeyStartsAFullRoundWhenIdle(t *testing.T) {
 	m := loadedModel(t)
+	m.lastFull = time.Now().Add(-manualGap)
 	next := press(m, tea.KeyPressMsg{Code: 'r', Text: "r"}).(model)
 	if next.pending != 2 {
 		t.Errorf("pending = %d after r, want 2 (scoreboard, league; the player list loads once)", next.pending)
@@ -150,8 +151,24 @@ func TestRefreshKeyStartsAFullRoundWhenIdle(t *testing.T) {
 	}
 }
 
+func TestRefreshKeyWaitsOutTheGapAfterAFullRound(t *testing.T) {
+	m := loadedModel(t)
+	m.lastFull = time.Now().Add(-4 * time.Second)
+	next, cmd := m.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
+	if cmd != nil || next.(model).pending != 0 {
+		t.Errorf("r 4s after a full round started a round (pending = %d)", next.(model).pending)
+	}
+	if got := statusRow(next); !strings.Contains(got, "Refreshed 4s ago · r again in 11s") {
+		t.Errorf("status row = %q, want the cooldown note", got)
+	}
+	if got := statusRow(press(next, tea.KeyPressMsg{Code: 'x', Text: "x"})); strings.Contains(got, "Refreshed") {
+		t.Errorf("status row = %q after another key, want the note gone", got)
+	}
+}
+
 func TestEndOfRoundReplacesTheScheduledTick(t *testing.T) {
 	m := loadedModel(t)
+	m.lastFull = time.Now().Add(-manualGap)
 	before := m.tick
 	next := press(m, tea.KeyPressMsg{Code: 'r', Text: "r"})
 	next, _ = next.Update(fetched[[]espn.Game]{at: time.Now()})
