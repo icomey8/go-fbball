@@ -152,7 +152,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.pending += 3
 			return m, tea.Batch(append(m.fetchToday(league),
 				fetch(func(ctx context.Context) ([]espn.PoolPlayer, error) {
-					return m.client.FreeAgents(ctx, league.ScoringPeriodID, freeAgentRows)
+					return m.client.FreeAgents(ctx, league.ScoringPeriodID, freeAgentLimit)
 				}),
 			)...)
 		}

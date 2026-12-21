@@ -7,8 +7,9 @@ import (
 	"fbball_tui/espn"
 )
 
-// freeAgentRows is how many free agents the page lists.
-const freeAgentRows = 12
+// freeAgentLimit is how many free agents the page fetches: enough that a
+// position filter still lists a full box.
+const freeAgentLimit = 50
 
 func viewFreeAgents(m model) string {
 	return render(m.league, "league", func(league espn.League) string {

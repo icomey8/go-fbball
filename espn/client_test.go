@@ -166,10 +166,17 @@ func TestFreeAgents(t *testing.T) {
 	if len(players) == 0 {
 		t.Fatal("no free agents")
 	}
+	trending := 0
 	for _, p := range players {
 		if p.OnTeamID != 0 || (p.Status != "FREEAGENT" && p.Status != "WAIVERS") {
 			t.Errorf("%s is %s on team %d, not available", p.Player.FullName, p.Status, p.OnTeamID)
 		}
+		if p.Player.Ownership.PercentChange != 0 {
+			trending++
+		}
+	}
+	if trending == 0 {
+		t.Error("no free agent has an ownership change; is percentChange decoded?")
 	}
 }
 
