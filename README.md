@@ -7,7 +7,7 @@ A terminal app for an ESPN fantasy basketball league. It shows your matchup, ros
 | Key | What it does |
 | --- | --- |
 | `tab`, `shift+tab` | Next or previous tab |
-| `1`-`5` | Jump to a tab |
+| `1`-`4` | Jump to a tab |
 | `r` | Refresh now, at most once every 15 seconds |
 | `w` | On My Matchup, hold for the week's points (or toggle, in a terminal without key release events) |
 | `↑` `↓` or `k` `j` | On My Roster, move the cursor over the lineup |

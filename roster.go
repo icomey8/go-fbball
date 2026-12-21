@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"fbball_tui/espn"
 )
@@ -281,7 +282,7 @@ func rowCells(r rosterRow, look rowLook) string {
 // padRight styles text and pads it to width unstyled, so a highlight
 // stops where the text does.
 func padRight(style lipgloss.Style, text string, width int) string {
-	return style.Render(text) + strings.Repeat(" ", max(0, width-utf8.RuneCountInString(text)))
+	return style.Render(text) + strings.Repeat(" ", max(0, width-ansi.StringWidth(text)))
 }
 
 func slotCell(slot string, badges bool) string {

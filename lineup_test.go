@@ -416,14 +416,14 @@ func TestRosterFooterAddsLineupKeysAndFits(t *testing.T) {
 	_, srv := newESPNServer(t, 200, executed)
 	m := lineupPage(t, srv)
 	_, footer := headerAndFooter(m)
-	if got, want := words(footer), "↑↓ select enter move tab next 1-5 jump r refresh q quit"; got != want {
+	if got, want := words(footer), "↑↓ select enter move tab next 1-4 jump r refresh q quit"; got != want {
 		t.Errorf("My Roster footer = %q, want %q", got, want)
 	}
 	m, _ = pressAll(m, enterKey)
 	checkFits(t, m.View().Content, 30)
-	_, footer = headerAndFooter(openTab(m, "Standings"))
-	if got, want := words(footer), "tab next 1-5 jump r refresh q quit"; got != want {
-		t.Errorf("Standings footer = %q, want %q", got, want)
+	_, footer = headerAndFooter(openTab(m, "League"))
+	if got, want := words(footer), "tab next 1-4 jump r refresh q quit"; got != want {
+		t.Errorf("League footer = %q, want %q", got, want)
 	}
 }
 

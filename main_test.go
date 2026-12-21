@@ -66,9 +66,21 @@ func TestEveryLineHasTheSideMarginAndFitsTheScreen(t *testing.T) {
 	}
 }
 
-func TestStandingsShowLoadingThenTeamsBySeed(t *testing.T) {
-	m := openTab(newTestModel(), "Standings")
-	if got := view(m); !strings.Contains(got, "Loading standings...") {
+// panel is the lines of one panel of the League box, 0 for matchups and 1
+// for standings, with the borders and margins trimmed.
+func panel(got string, n int) []string {
+	var lines []string
+	for _, line := range strings.Split(got, "\n") {
+		if cells := strings.Split(line, "│"); len(cells) == 4 {
+			lines = append(lines, strings.TrimSpace(cells[n+1]))
+		}
+	}
+	return lines
+}
+
+func TestLeagueShowsLoadingThenStandingsBySeed(t *testing.T) {
+	m := openTab(newTestModel(), "League")
+	if got := view(m); !strings.Contains(got, "Loading league...") {
 		t.Fatalf("before data arrives, view = %q, want a loading line", got)
 	}
 
@@ -78,25 +90,39 @@ func TestStandingsShowLoadingThenTeamsBySeed(t *testing.T) {
 		team(2, 2, "Second Place", "{OTHER}"),
 	}}})
 	got := view(next)
+	if left := strings.Join(panel(got, 0), "\n"); !strings.Contains(left, "Loading matchups...") {
+		t.Errorf("matchups panel = %q, want it loading", left)
+	}
 
-	first, second, third := strings.Index(got, "First Place"), strings.Index(got, "Second Place"), strings.Index(got, "Third Place")
+	standings := strings.Join(panel(got, 1), "\n")
+	first, second, third := strings.Index(standings, "First Place"), strings.Index(standings, "Second Place"), strings.Index(standings, "Third Place")
 	if first < 0 || !(first < second && second < third) {
 		t.Fatalf("teams not listed in seed order:\n%s", got)
 	}
-	for _, line := range strings.Split(got, "\n") {
-		mine := strings.HasPrefix(line, ">")
-		if mine != strings.Contains(line, "First Place") {
-			t.Errorf("only my team's row should start with '>', got line %q", line)
+	for _, line := range panel(got, 1) {
+		if mine := strings.HasPrefix(line, "▸"); mine != strings.Contains(line, "First Place") {
+			t.Errorf("only my team's row should start with '▸', got line %q", line)
 		}
 	}
-	if !strings.Contains(got, "4-1-0") || !strings.Contains(got, "W2") {
+	if !strings.Contains(standings, "4-1-0") || !strings.Contains(standings, "W2") {
 		t.Errorf("first place row is missing its record or streak:\n%s", got)
 	}
 }
 
-func TestStandingsShowLoadError(t *testing.T) {
-	next, _ := openTab(newTestModel(), "Standings").Update(fetched[espn.League]{at: fetchedAt, err: espn.ErrUnauthorized})
-	if got := view(next); !strings.Contains(got, "Could not load standings") {
+func TestLeagueDrawsThePlayoffLineUnderTheLastPlayoffSeed(t *testing.T) {
+	league := espn.League{Teams: []espn.Team{team(1, 1, "First Place", "{ME}"), team(2, 2, "Second Place", "{OTHER}"), team(3, 3, "Third Place", "{THEM}")}}
+	league.Settings.ScheduleSettings.PlayoffTeamCount = 2
+	m, _ := openTab(newTestModel(), "League").Update(fetched[espn.League]{at: fetchedAt, val: league})
+	standings := strings.Join(panel(view(m), 1), "\n")
+	cutoff := strings.Index(standings, "playoff line")
+	if cutoff < 0 || !(strings.Index(standings, "Second Place") < cutoff && cutoff < strings.Index(standings, "Third Place")) {
+		t.Errorf("standings = %q, want the playoff line between seeds 2 and 3", standings)
+	}
+}
+
+func TestLeagueShowsLoadError(t *testing.T) {
+	next, _ := openTab(newTestModel(), "League").Update(fetched[espn.League]{at: fetchedAt, err: espn.ErrUnauthorized})
+	if got := view(next); !strings.Contains(got, "Could not load league") {
 		t.Fatalf("view = %q, want the load error", got)
 	}
 }
@@ -147,6 +173,20 @@ func highlighted(m tea.Model) string {
 	return words(match[1])
 }
 
+// TestTabBarStartsAtThePageEdgeOnEveryTab checks that the tab bar's first
+// cell has a background on every tab, so its visible left edge lines up
+// with the footer chips and the page's boxes instead of sitting two blank
+// cells in.
+func TestTabBarStartsAtThePageEdgeOnEveryTab(t *testing.T) {
+	for _, tab := range tabs {
+		header := strings.Split(openTab(newTestModel(), tab.title).View().Content, "\n")[headerRow]
+		first := strings.TrimPrefix(header, sideMargin)
+		if !regexp.MustCompile(`^\x1b\[[0-9;]*48;2;[0-9;]+m `).MatchString(first) {
+			t.Errorf("on %s, the tab bar starts %q, want its first cell on a background", tab.title, first[:min(len(first), 40)])
+		}
+	}
+}
+
 func headerAndFooter(m tea.Model) (header, footer string) {
 	lines := strings.Split(strings.TrimSuffix(view(m), "\n"), "\n")
 	return lines[headerRow], lines[len(lines)-1]
@@ -155,10 +195,10 @@ func headerAndFooter(m tea.Model) (header, footer string) {
 func TestTabBarOrderOpensOnMyMatchup(t *testing.T) {
 	var m tea.Model = newTestModel()
 	header, footer := headerAndFooter(m)
-	if got, want := strings.Join(strings.Fields(header), " "), "1 My Matchup 2 My Roster 3 Free Agents 4 Matchups 5 Standings"; got != want {
+	if got, want := strings.Join(strings.Fields(header), " "), "1 My Matchup 2 My Roster 3 Free Agents 4 League"; got != want {
 		t.Errorf("tab bar = %q, want %q", got, want)
 	}
-	if got, want := strings.Join(strings.Fields(footer), " "), "w week tab next 1-5 jump r refresh q quit"; got != want {
+	if got, want := strings.Join(strings.Fields(footer), " "), "w week tab next 1-4 jump r refresh q quit"; got != want {
 		t.Errorf("footer = %q, want %q", got, want)
 	}
 	if got := highlighted(m); got != "1 My Matchup" {
@@ -189,7 +229,7 @@ func TestHeaderShowsLeagueAndWeekOnceLoadedIfTheyFit(t *testing.T) {
 		{"loading", nil, false},
 		{"load failed", fetched[espn.League]{at: fetchedAt, err: espn.ErrUnauthorized}, false},
 		{"loaded", fetched[espn.League]{at: fetchedAt, val: league("Coom League")}, true},
-		{"loaded, no room", fetched[espn.League]{at: fetchedAt, val: league("The Extremely Long League Name")}, false},
+		{"loaded, no room", fetched[espn.League]{at: fetchedAt, val: league("The Extremely Long League Name That Keeps Going On")}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, _ := newTestModel().Update(tc.msg)
@@ -197,7 +237,7 @@ func TestHeaderShowsLeagueAndWeekOnceLoadedIfTheyFit(t *testing.T) {
 			switch {
 			case tc.want && !strings.HasSuffix(header, " Coom League  Week 9 · Day 58 "):
 				t.Errorf("header = %q, want the league and week at the end", header)
-			case !tc.want && !strings.HasSuffix(strings.TrimRight(header, " "), " Standings"):
+			case !tc.want && !strings.HasSuffix(strings.TrimRight(header, " "), " League"):
 				t.Errorf("header = %q, want nothing after the tabs", header)
 			}
 			if w := ansi.StringWidth(header); w > appWidth || (tc.want && w != appWidth) {
@@ -219,11 +259,11 @@ func TestTabMovesToMyRoster(t *testing.T) {
 	}
 }
 
-func TestShiftTabFromMyMatchupWrapsToStandings(t *testing.T) {
+func TestShiftTabFromMyMatchupWrapsToLeague(t *testing.T) {
 	m, _ := newTestModel().Update(fetched[espn.League]{at: fetchedAt, val: espn.League{Teams: []espn.Team{team(1, 1, "First Place", "{ME}")}}})
 	got := view(press(m, shiftTabKey))
-	if !strings.Contains(got, "Streak") || !strings.Contains(got, "First Place") {
-		t.Errorf("after shift+tab, view = %q, want the Standings tab", got)
+	if !strings.Contains(got, "Strk") || !strings.Contains(got, "First Place") {
+		t.Errorf("after shift+tab, view = %q, want the League tab", got)
 	}
 }
 
@@ -236,14 +276,14 @@ func TestDigitJumpsToTab(t *testing.T) {
 }
 
 func TestStandingsArrivingOnAnotherTabShowAfterSwitchingBack(t *testing.T) {
-	m := press(openTab(newTestModel(), "Standings"), tabKey)
+	m := press(openTab(newTestModel(), "League"), tabKey)
 	m, _ = m.Update(fetched[espn.League]{at: fetchedAt, val: espn.League{Teams: []espn.Team{team(1, 1, "First Place", "{ME}")}}})
 	if got := view(m); strings.Contains(got, "First Place") {
-		t.Fatalf("after tab from Standings, view = %q, want it wrapped to another tab", got)
+		t.Fatalf("after tab from League, view = %q, want it wrapped to another tab", got)
 	}
 	got := view(press(m, shiftTabKey))
 	if !strings.Contains(got, "First Place") {
-		t.Errorf("back on Standings, view = %q, want the team that arrived meanwhile", got)
+		t.Errorf("back on League, view = %q, want the team that arrived meanwhile", got)
 	}
 }
 
@@ -276,27 +316,29 @@ func TestMatchupsShowEveryMatchupAndMarkMine(t *testing.T) {
 
 	m, _ := newTestModel().Update(fetched[espn.League]{at: fetchedAt, val: league})
 	m, _ = m.Update(fetched[[]espn.Matchup]{at: fetchedAt, val: matchups})
-	got := view(openTab(m, "Matchups"))
+	left := panel(view(openTab(m, "League")), 0)
 
 	var rows []string
-	for _, line := range strings.Split(got, "\n") {
-		if strings.Contains(line, " - ") {
+	for _, line := range left {
+		if line != "" {
 			rows = append(rows, line)
 		}
 	}
-	if len(rows) != 5 {
-		t.Fatalf("want 5 matchup rows, got %d:\n%s", len(rows), got)
+	if len(rows) != 10 {
+		t.Fatalf("want 2 rows for each of 5 matchups, got %d:\n%s", len(rows), strings.Join(left, "\n"))
 	}
-	for i, row := range rows {
-		home, away := names[2*i], names[2*i+1]
-		if !strings.Contains(row, home) || !strings.Contains(row, away) {
-			t.Errorf("row %d = %q, want %s and %s", i, row, home, away)
+	for i := range 5 {
+		home, away := rows[2*i], rows[2*i+1]
+		if !strings.Contains(home, names[2*i]) || !strings.HasSuffix(home, fmt.Sprintf("%.1f", 100+float64(i)+0.5)) {
+			t.Errorf("matchup %d home row = %q, want %s and its score", i, home, names[2*i])
 		}
-		if score := fmt.Sprintf("%.1f - %.1f", 100+float64(i)+0.5, float64(i)+0.25); !strings.Contains(words(row), score) {
-			t.Errorf("row %d = %q, want score %q", i, row, score)
+		if !strings.Contains(away, names[2*i+1]) || !strings.HasSuffix(away, fmt.Sprintf("%.1f", float64(i)+0.25)) {
+			t.Errorf("matchup %d away row = %q, want %s and its score", i, away, names[2*i+1])
 		}
-		if mine := strings.HasPrefix(row, ">"); mine != strings.Contains(row, "Foxtrot") {
-			t.Errorf("row %d = %q, only the row with my team, Foxtrot, should start with '>'", i, row)
+	}
+	for _, row := range rows {
+		if mine := strings.HasPrefix(row, "▸"); mine != strings.Contains(row, "Foxtrot") {
+			t.Errorf("row %q: only my team, Foxtrot, should start with '▸'", row)
 		}
 	}
 }
@@ -305,19 +347,15 @@ func TestMatchupsShowByeAlone(t *testing.T) {
 	league := espn.League{Teams: []espn.Team{team(1, 1, "Rested Team", "{OTHER}")}}
 	m, _ := newTestModel().Update(fetched[espn.League]{at: fetchedAt, val: league})
 	m, _ = m.Update(fetched[[]espn.Matchup]{at: fetchedAt, val: []espn.Matchup{{Home: side(1, 42)}}})
-	got := view(openTab(m, "Matchups"))
-
-	if !strings.Contains(got, "Rested Team") || !strings.Contains(got, "42.0") {
-		t.Fatalf("view = %q, want the bye team and its score", got)
-	}
-	if strings.Contains(got, " - ") {
-		t.Errorf("bye row has an opponent separator:\n%s", got)
+	left := panel(view(openTab(m, "League")), 0)
+	if len(left) < 3 || !strings.Contains(left[1], "Rested Team") || !strings.HasSuffix(left[1], "42.0") || left[2] != "bye" {
+		t.Fatalf("matchups panel = %q, want the bye team, its score, and bye under it", left)
 	}
 }
 
 func TestMatchupsShowLeagueLoadError(t *testing.T) {
 	m, _ := newTestModel().Update(fetched[espn.League]{at: fetchedAt, err: espn.ErrUnauthorized})
-	got := view(openTab(m, "Matchups"))
+	got := view(openTab(m, "League"))
 	if !strings.Contains(got, espn.ErrUnauthorized.Error()) || strings.Contains(got, "Loading") {
 		t.Fatalf("view = %q, want the league error and no loading line", got)
 	}
