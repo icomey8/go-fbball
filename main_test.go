@@ -909,7 +909,9 @@ func TestFreeAgentsSortCyclesAvgL7OwnTrend(t *testing.T) {
 func numbered(n int) []espn.PoolPlayer {
 	var players []espn.PoolPlayer
 	for i := 1; i <= n; i++ {
-		players = append(players, rated(fmt.Sprintf("P%02d", i), float64(100-i), 0, 1, 0))
+		p := rated(fmt.Sprintf("P%02d", i), float64(100-i), 0, 1, 0)
+		p.ID = i
+		players = append(players, p)
 	}
 	return players
 }
@@ -964,6 +966,32 @@ func TestFreeAgentsRefreshKeepsTheCursorInTheList(t *testing.T) {
 		t.Errorf("card shows %q, want P05", got[0])
 	}
 	checkFits(t, m.View().Content, 30)
+}
+
+func TestFreeAgentsRefreshKeepsTheSamePlayerSelected(t *testing.T) {
+	m := freeAgentsPage(t, nil, numbered(25)...)
+	m = press(m, slices.Repeat([]tea.KeyPressMsg{downKey}, 11)...)
+	players := numbered(25)
+	m, _ = m.Update(fetched[[]espn.PoolPlayer]{at: fetchedAt.Add(time.Minute), val: slices.Delete(players, 4, 5)})
+	if _, selected := listRows(m); !strings.HasPrefix(selected, "P12 ") {
+		t.Errorf("after P05 left the list %q is selected, want P12 still", selected)
+	}
+	if got := card(m); got[0] != "P12" {
+		t.Errorf("card shows %q, want P12", got[0])
+	}
+}
+
+func TestManyPositionsShortenToTheFirstAndACount(t *testing.T) {
+	swing := freeAgent("Swing Man", []int{atPG, atSG, atSF}, 13, 100, split("002027", 30))
+	swing.Player.Ownership.PercentChange = -0.04
+	m := freeAgentsPage(t, nil, swing)
+	rows, _ := listRows(m)
+	if want := "Swing Man PG+2 LAL 30.0 - - 100.0% 0.0"; len(rows) != 1 || rows[0] != want {
+		t.Errorf("row = %q, want %q", rows, want)
+	}
+	if got := card(m); got[1] != "PG/SG/SF · LAL · 100.0% owned" {
+		t.Errorf("card subtitle = %q, want every position when it fits", got[1])
+	}
 }
 
 func TestFreeAgentsPageFitsTheWindow(t *testing.T) {
@@ -1037,7 +1065,7 @@ func TestWouldReplaceListsSamePositionPlayersLowestAverageFirst(t *testing.T) {
 	}
 	m := freeAgentsPage(t, mine, freeAgent("Pickup Center", []int{atC}, 25, 30, split("002027", 28.8)))
 	got := card(m)
-	i := slices.Index(got, "Would replace")
+	i := slices.Index(got, "Would replace · season Avg")
 	if i < 0 {
 		t.Fatalf("card has no Would replace:\n%s", strings.Join(got, "\n"))
 	}

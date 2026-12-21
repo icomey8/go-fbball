@@ -163,7 +163,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case fetched[[]espn.TeamRoster]:
 		return land(&m, &m.rosters, msg)
 	case fetched[[]espn.PoolPlayer]:
-		return land(&m, &m.freeAgents, msg)
+		selected, ok := m.selectedFreeAgent()
+		next, cmd := land(&m, &m.freeAgents, msg)
+		m = next.(model)
+		if ok {
+			m.fa = m.fa.follow(selected.pool.ID, m.freeAgentRows())
+		}
+		return m, cmd
 	case fetched[[]espn.Game]:
 		var onCourt tea.Cmd
 		if msg.err == nil {

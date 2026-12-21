@@ -126,6 +126,25 @@ func positions(eligibleSlots []int) []string {
 	return out
 }
 
+// posLabel joins positions with "/", or, when that is wider than width,
+// shows the first and how many more, as "PG+2".
+func posLabel(positions []string, width int) string {
+	if label := strings.Join(positions, "/"); len(label) <= width {
+		return label
+	}
+	return fmt.Sprintf("%s+%d", positions[0], len(positions)-1)
+}
+
+// follow puts the cursor on the player with this id, when the list still
+// has him, so a refresh that reorders the list keeps the same player
+// selected.
+func (v faView) follow(id int, rows []faRow) faView {
+	if i := slices.IndexFunc(rows, func(r faRow) bool { return r.pool.ID == id }); i >= 0 {
+		v.cursor = i
+	}
+	return v
+}
+
 // The page is the filter row, a blank line, and the box: its two borders,
 // a blank line above and below its contents, the list's header, and
 // faListRows rows. That fills the 24 lines between the status line and
@@ -226,7 +245,7 @@ func listRow(r faRow, selected bool) string {
 	}
 	status := p.InjuryLabel()
 	return mark + padRight(name, shorten(p.FullName, faNameWidth), faNameWidth) + " " +
-		fmt.Sprintf("%-*s %-*s ", faPosWidth, strings.Join(r.positions, "/"), faTeamWidth, espn.ProTeams[p.ProTeamID]) +
+		fmt.Sprintf("%-*s %-*s ", faPosWidth, posLabel(r.positions, faPosWidth), faTeamWidth, espn.ProTeams[p.ProTeamID]) +
 		statusStyle(status).Render(fmt.Sprintf("%-*.*s", faStatusWidth, faStatusWidth, status)) +
 		fmt.Sprintf(" %*s %*s %*s %*.1f%% ", faAvgWidth, r.avg, faAvgWidth, r.l7, faAvgWidth, r.l15, faOwnWidth-1, p.Ownership.PercentOwned) +
 		trendCell(p.Ownership.PercentChange)
@@ -241,7 +260,8 @@ func trendCell(change float64) string {
 	case change <= -1:
 		return red.Render(fmt.Sprintf("▼%*.1f", faTrendWidth-1, -change))
 	}
-	return faint.Render(fmt.Sprintf("%*.1f", faTrendWidth, change))
+	// Adding 0 turns a rounded -0 into 0, so a tiny fall reads 0.0.
+	return faint.Render(fmt.Sprintf("%*.1f", faTrendWidth, math.Round(change*10)/10+0))
 }
 
 // cardLines is the Player panel for the selected free agent: who he is,
@@ -256,7 +276,7 @@ func (m model) cardLines() []string {
 	status := p.InjuryLabel()
 	lines := []string{
 		lipgloss.NewStyle().Bold(true).Render(shorten(p.FullName, faCardWidth-2-len(status))) + "  " + statusStyle(status).Render(status),
-		faint.Render(fmt.Sprintf("%s · %s · %.1f%% owned", strings.Join(r.positions, "/"), espn.ProTeams[p.ProTeamID], p.Ownership.PercentOwned)),
+		faint.Render(cardSubtitle(r)),
 		"",
 	}
 	names := make([]string, len(faSplits))
@@ -266,10 +286,18 @@ func (m model) cardLines() []string {
 	lines = append(lines, chips(names, m.fa.split), "")
 	lines = append(lines, statLines(p, espn.SplitID(faSplits[m.fa.split].prefix, m.league.val.SeasonID))...)
 	if mine, ok := m.myLineup(); ok {
-		lines = append(lines, "", faint.Render("Would replace"))
+		lines = append(lines, "", faint.Render("Would replace · season Avg"))
 		lines = append(lines, replaceLines(r, mine)...)
 	}
 	return lines
+}
+
+// cardSubtitle is "Pos · Team · NN.N% owned", the positions shortened
+// when the whole line would not fit the card.
+func cardSubtitle(r faRow) string {
+	p := r.pool.Player
+	rest := fmt.Sprintf(" · %s · %.1f%% owned", espn.ProTeams[p.ProTeamID], p.Ownership.PercentOwned)
+	return posLabel(r.positions, faCardWidth-2-len(rest)) + rest
 }
 
 // statLines is a traditional per-game statline from the split with this
