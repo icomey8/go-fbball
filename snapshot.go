@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"time"
@@ -158,16 +159,13 @@ func (m model) save() tea.Cmd {
 
 var refreshLineStyle = lipgloss.NewStyle().Foreground(dim)
 
-// status is the line under the tab bar: a lineup move's status, a note,
-// the error while a fetch has failed, the snapshot's age while live data is
-// on its way to replace it, and otherwise empty. Later rounds replace live
-// data, so they show nothing.
+// status is the line under the tab bar: a lineup move's status, the error
+// while a fetch has failed, the wait before r refreshes again, the
+// snapshot's age while live data is on its way to replace it, and otherwise
+// empty. Later rounds replace live data, so they show nothing.
 func (m model) status(now time.Time) string {
 	if s := m.edit.status(); s != "" {
 		return s
-	}
-	if m.note != "" {
-		return refreshLineStyle.Render(m.note)
 	}
 	fromSnapshot := false
 	for _, s := range m.stamps() {
@@ -175,6 +173,9 @@ func (m model) status(now time.Time) string {
 			return refreshLineStyle.Render(ansi.Truncate("Refresh failed: "+s.err.Error(), appWidth, "…"))
 		}
 		fromSnapshot = fromSnapshot || (!m.savedAt.IsZero() && s.asOf.Equal(m.savedAt))
+	}
+	if since := now.Sub(m.lastFull); m.waitNote && since < manualGap {
+		return refreshLineStyle.Render(fmt.Sprintf("Refresh started %ds ago · r again in %ds", int(since.Seconds()), int(math.Ceil((manualGap - since).Seconds()))))
 	}
 	if !fromSnapshot || m.pending == 0 {
 		return ""

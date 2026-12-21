@@ -7,7 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -111,8 +110,10 @@ type model struct {
 	keyReleases  bool
 	badges       bool
 	edit         lineupEdit
-	// note is a message for the status line until the next key press.
-	note string
+	// waitNote is whether the status line counts down to when r refreshes
+	// again, and waitN numbers the one tick that may redraw it.
+	waitNote bool
+	waitN    int
 }
 
 // tab is one page of the app. view draws the page body below the tab bar.
@@ -150,6 +151,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onTick(msg)
 	case frameMsg:
 		return m.onFrame()
+	case waitMsg:
+		return m.onWait(msg)
 	case fetched[espn.League]:
 		m.league = apply(m.league, msg)
 		m.pending--
@@ -202,7 +205,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.KeyPressMsg:
 		m.edit.err = ""
-		m.note = ""
+		m.waitNote = false
 		if keys := tabs[m.activeTab].keys; keys != nil {
 			if next, cmd, handled := keys(m, msg.String()); handled {
 				return next, cmd
@@ -216,11 +219,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.pending > 0 {
 				break
 			}
-			if since := time.Since(m.lastFull); since < manualGap {
-				m.note = fmt.Sprintf("Refreshed %ds ago · r again in %ds", int(since.Seconds()), int(math.Ceil((manualGap - since).Seconds())))
-			} else {
-				return m.refresh(scopeFull)
+			if time.Since(m.lastFull) < manualGap {
+				return m.showWait()
 			}
+			return m.refresh(scopeFull)
 		case "tab":
 			m = m.openTab((m.activeTab + 1) % len(tabs))
 		case "shift+tab":

@@ -154,15 +154,38 @@ func TestRefreshKeyStartsAFullRoundWhenIdle(t *testing.T) {
 func TestRefreshKeyWaitsOutTheGapAfterAFullRound(t *testing.T) {
 	m := loadedModel(t)
 	m.lastFull = time.Now().Add(-4 * time.Second)
-	next, cmd := m.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
-	if cmd != nil || next.(model).pending != 0 {
-		t.Errorf("r 4s after a full round started a round (pending = %d)", next.(model).pending)
+	next := press(m, tea.KeyPressMsg{Code: 'r', Text: "r"})
+	if n := next.(model); n.pending != 0 || !n.lastFull.Equal(m.lastFull) {
+		t.Errorf("r 4s after a full round started a round (pending = %d)", n.pending)
 	}
-	if got := statusRow(next); !strings.Contains(got, "Refreshed 4s ago · r again in 11s") {
+	if got := statusRow(next); !strings.Contains(got, "Refresh started 4s ago · r again in 11s") {
 		t.Errorf("status row = %q, want the cooldown note", got)
 	}
-	if got := statusRow(press(next, tea.KeyPressMsg{Code: 'x', Text: "x"})); strings.Contains(got, "Refreshed") {
+	if got := statusRow(press(next, tea.KeyPressMsg{Code: 'x', Text: "x"})); strings.Contains(got, "r again") {
 		t.Errorf("status row = %q after another key, want the note gone", got)
+	}
+}
+
+func TestWaitNoteEndsWithTheGap(t *testing.T) {
+	m := loadedModel(t)
+	m.lastFull = time.Now().Add(-4 * time.Second)
+	next := press(m, tea.KeyPressMsg{Code: 'r', Text: "r"}).(model)
+	next.lastFull = time.Now().Add(-manualGap)
+	after, cmd := next.Update(waitMsg{next.waitN})
+	if cmd != nil {
+		t.Error("the countdown kept ticking after the gap ended")
+	}
+	if got := statusRow(after); strings.Contains(got, "r again") {
+		t.Errorf("status row = %q once the gap ended, want the note gone", got)
+	}
+}
+
+func TestRefreshErrorOutranksTheWaitNote(t *testing.T) {
+	m := loadedModel(t)
+	m.lastFull = time.Now().Add(-4 * time.Second)
+	m.matchups.err = espn.ErrUnauthorized
+	if got := statusRow(press(m, tea.KeyPressMsg{Code: 'r', Text: "r"})); !strings.HasPrefix(got, "Refresh failed") {
+		t.Errorf("status row = %q, want the refresh error", got)
 	}
 }
 
