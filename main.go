@@ -128,8 +128,7 @@ var tabs = []tab{
 	{title: "My Matchup", view: viewMyMatchup, hints: matchupHints},
 	{title: "My Roster", view: viewRoster, keys: rosterKeys, hints: rosterHints},
 	{title: "Free Agents", view: viewFreeAgents},
-	{title: "Matchups", view: viewMatchups},
-	{title: "Standings", view: viewStandings},
+	{title: "League", view: viewLeague},
 }
 
 type keyHint struct{ key, desc string }
