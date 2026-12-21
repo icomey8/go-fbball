@@ -87,8 +87,6 @@ type model struct {
 	matchups   result[[]espn.Matchup]
 	rosters    result[[]espn.TeamRoster]
 	freeAgents result[[]espn.PoolPlayer]
-	activity   result[[]espn.Activity]
-	players    result[map[int]string]
 	games      result[[]espn.Game]
 	// onCourt is whether each player in a live game of my matchup is on
 	// the floor, keyed by player id.
@@ -151,14 +149,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.pending--
 		if msg.err == nil {
 			league := msg.val
-			m.pending += 4
+			m.pending += 3
 			return m, tea.Batch(append(m.fetchToday(league),
 				fetch(func(ctx context.Context) ([]espn.PoolPlayer, error) {
 					return m.client.FreeAgents(ctx, league.ScoringPeriodID, freeAgentRows)
-				}),
-				fetch(func(ctx context.Context) ([]espn.Activity, error) {
-					// Every activity has at least one leg, so this many fill the section.
-					return m.client.RecentActivity(ctx, activityRows)
 				}),
 			)...)
 		}
@@ -169,10 +163,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return land(&m, &m.rosters, msg)
 	case fetched[[]espn.PoolPlayer]:
 		return land(&m, &m.freeAgents, msg)
-	case fetched[[]espn.Activity]:
-		return land(&m, &m.activity, msg)
-	case fetched[map[int]string]:
-		return land(&m, &m.players, msg)
 	case fetched[[]espn.Game]:
 		var onCourt tea.Cmd
 		if msg.err == nil {

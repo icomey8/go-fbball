@@ -3,29 +3,18 @@ package main
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"fbball_tui/espn"
 )
 
-// The Free Agents page fits a 30-line window: 8 lines of tab bar, headers,
-// blank lines, help, and the newline after it, plus these rows.
-const (
-	freeAgentRows = 12
-	activityRows  = 9
-)
+// freeAgentRows is how many free agents the page lists.
+const freeAgentRows = 12
 
 func viewFreeAgents(m model) string {
 	return render(m.league, "league", func(league espn.League) string {
-		freeAgents := render(m.freeAgents, "free agents", func(players []espn.PoolPlayer) string {
+		return render(m.freeAgents, "free agents", func(players []espn.PoolPlayer) string {
 			return renderFreeAgents(players, espn.SplitID(espn.SplitSeasonTotal, league.SeasonID))
 		})
-		activity := render(m.activity, "recent activity", func(activity []espn.Activity) string {
-			return render(m.players, "player names", func(names map[int]string) string {
-				return renderActivity(activity, league.Teams, names)
-			})
-		})
-		return freeAgents + "\nRecent activity\n" + activity
 	})
 }
 
@@ -42,34 +31,4 @@ func renderFreeAgents(players []espn.PoolPlayer, seasonSplit string) string {
 		fmt.Fprintf(&b, "%-30s   %-3s   %-4s   %6s   %6s\n", p.FullName, espn.Positions[p.DefaultPositionID], espn.ProTeams[p.ProTeamID], own, avg)
 	}
 	return b.String()
-}
-
-// renderActivity shows one line per transaction leg, newest activity first,
-// up to activityRows lines.
-func renderActivity(activity []espn.Activity, teams []espn.Team, names map[int]string) string {
-	var lines []string
-	for _, a := range activity {
-		date := time.UnixMilli(a.Date).Format("Jan 02")
-		for _, msg := range a.Messages {
-			name, ok := names[msg.TargetID]
-			if !ok {
-				name = "-"
-			}
-			team := teamAbbrev(teams, msg.TeamID())
-			lines = append(lines, fmt.Sprintf("%-6s   %-4s   %-7s   %s\n", date, team, espn.ActivityTypes[msg.MessageTypeID], name))
-		}
-	}
-	if len(lines) > activityRows {
-		lines = lines[:activityRows]
-	}
-	return strings.Join(lines, "")
-}
-
-func teamAbbrev(teams []espn.Team, id int) string {
-	for _, t := range teams {
-		if t.ID == id {
-			return t.Abbrev
-		}
-	}
-	return fmt.Sprintf("T%d", id)
 }

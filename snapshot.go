@@ -17,7 +17,7 @@ import (
 
 // snapshotVersion changes whenever a snapshot field changes, so a file
 // written by an older build loads as no snapshot.
-const snapshotVersion = 2
+const snapshotVersion = 3
 
 // snapshot is every startup dataset from the last run that loaded all of them.
 type snapshot struct {
@@ -27,8 +27,6 @@ type snapshot struct {
 	Matchups   []espn.Matchup
 	Rosters    []espn.TeamRoster
 	FreeAgents []espn.PoolPlayer
-	Activity   []espn.Activity
-	Players    map[int]string
 }
 
 // espnDayRollover is how long after midnight Eastern ESPN starts the next
@@ -105,8 +103,6 @@ func (m model) seed(s snapshot) model {
 	m.matchups = result[[]espn.Matchup]{val: s.Matchups, asOf: s.SavedAt}
 	m.rosters = result[[]espn.TeamRoster]{val: s.Rosters, asOf: s.SavedAt}
 	m.freeAgents = result[[]espn.PoolPlayer]{val: s.FreeAgents, asOf: s.SavedAt}
-	m.activity = result[[]espn.Activity]{val: s.Activity, asOf: s.SavedAt}
-	m.players = result[map[int]string]{val: s.Players, asOf: s.SavedAt}
 	m.savedAt = s.SavedAt
 	return m
 }
@@ -122,8 +118,6 @@ func (m model) stamps() []stamp {
 		{m.matchups.asOf, m.matchups.err},
 		{m.rosters.asOf, m.rosters.err},
 		{m.freeAgents.asOf, m.freeAgents.err},
-		{m.activity.asOf, m.activity.err},
-		{m.players.asOf, m.players.err},
 	}
 }
 
@@ -146,8 +140,6 @@ func (m model) save() tea.Cmd {
 		Matchups:   m.matchups.val,
 		Rosters:    m.rosters.val,
 		FreeAgents: m.freeAgents.val,
-		Activity:   m.activity.val,
-		Players:    m.players.val,
 	}
 	path := m.snapshotPath
 	return func() tea.Msg {

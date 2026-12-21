@@ -28,7 +28,6 @@ func testSnapshot() snapshot {
 		Matchups: []espn.Matchup{{Home: side(myTeam, 101)}},
 		FreeAgents: []espn.PoolPlayer{freeAgent("Pickup Option", 1, 13, 50,
 			espn.StatSplit{ID: "002027", Stats: espn.StatLine{35: math.Inf(1)}})},
-		Players: map[int]string{1: "Some Player"},
 	}
 }
 
@@ -54,10 +53,9 @@ func TestSnapshotRoundTripsFixtures(t *testing.T) {
 	var box struct{ Schedule []espn.Matchup }
 	var rosters struct{ Teams []espn.TeamRoster }
 	var agents struct{ Players []espn.PoolPlayer }
-	var activity struct{ Topics []espn.Activity }
 	for name, out := range map[string]any{
 		"league": &want.League, "box_scores": &box, "rosters": &rosters,
-		"free_agents": &agents, "recent_activity": &activity,
+		"free_agents": &agents,
 	} {
 		data, err := os.ReadFile(filepath.Join("testdata", "fixtures", name+".json"))
 		if errors.Is(err, fs.ErrNotExist) {
@@ -71,7 +69,7 @@ func TestSnapshotRoundTripsFixtures(t *testing.T) {
 		}
 	}
 	want.Version, want.SavedAt = snapshotVersion, evening.UTC()
-	want.Matchups, want.Rosters, want.FreeAgents, want.Activity = box.Schedule, rosters.Teams, agents.Players, activity.Topics
+	want.Matchups, want.Rosters, want.FreeAgents = box.Schedule, rosters.Teams, agents.Players
 
 	path := filepath.Join(t.TempDir(), "s.json")
 	if err := saveSnapshot(path, want); err != nil {
@@ -170,14 +168,12 @@ func TestSnapshotShowsMarkedUntilEveryDatasetIsLive(t *testing.T) {
 		t.Errorf("live box score did not replace the saved one:\n%s", got)
 	}
 	if !strings.Contains(got, "refreshing…") {
-		t.Errorf("status line went away with four datasets still saved:\n%s", got)
+		t.Errorf("status line went away with two datasets still saved:\n%s", got)
 	}
 
 	m, _ = m.Update(fetched[[]espn.TeamRoster]{at: time.Now()})
 	m, _ = m.Update(fetched[[]espn.PoolPlayer]{at: time.Now()})
-	m, _ = m.Update(fetched[[]espn.Activity]{at: time.Now()})
-	m, _ = m.Update(fetched[[]espn.Game]{at: time.Now()})
-	m, cmd := m.Update(fetched[map[int]string]{val: map[int]string{}, at: time.Now()})
+	m, cmd := m.Update(fetched[[]espn.Game]{at: time.Now()})
 	if got := view(m); strings.Contains(got, "Saved") || strings.Contains(got, "Refresh failed") {
 		t.Errorf("every dataset is live but the status line stayed:\n%s", got)
 	}
@@ -202,11 +198,11 @@ func TestLiveErrorOverSnapshotKeepsThePage(t *testing.T) {
 
 func TestRefreshCountsEveryStartupFetch(t *testing.T) {
 	m := startedModel(t).(model)
-	if m.pending != 3 {
-		t.Fatalf("pending = %d after refresh, want 3 (scoreboard, league, players)", m.pending)
+	if m.pending != 2 {
+		t.Fatalf("pending = %d after refresh, want 2 (scoreboard, league)", m.pending)
 	}
 	next, _ := m.Update(fetched[espn.League]{at: time.Now()})
-	if got := next.(model).pending; got != 6 {
-		t.Errorf("pending = %d after league, want 6 (scoreboard, players, and the four league fetches)", got)
+	if got := next.(model).pending; got != 4 {
+		t.Errorf("pending = %d after league, want 4 (scoreboard and the three league fetches)", got)
 	}
 }

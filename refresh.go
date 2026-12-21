@@ -77,17 +77,14 @@ func scopeAt(now, lastFull time.Time) scope {
 }
 
 // refresh starts a round. A full round fetches the league, whose arrival
-// starts the four fetches that need its ids, and the season's player list
-// on the first round only. A live round reuses the league already held.
+// starts the three fetches that need its ids. A live round reuses the
+// league already held.
 func (m model) refresh(s scope) (model, tea.Cmd) {
 	if m.league.asOf.IsZero() {
 		s = scopeFull
 	}
 	cmds := []tea.Cmd{fetch(m.client.NBAGames)}
 	if s == scopeFull {
-		if m.lastFull.IsZero() {
-			cmds = append(cmds, fetch(m.client.Players))
-		}
 		m.lastFull = time.Now()
 		cmds = append(cmds, fetch(m.client.League))
 	} else {
