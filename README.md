@@ -8,7 +8,7 @@ A terminal app for an ESPN fantasy basketball league. It shows your matchup, ros
 | --- | --- |
 | `tab`, `shift+tab` | Next or previous tab |
 | `1`-`4` | Jump to a tab |
-| `r` | Refresh now |
+| `r` | Refresh now, at most once every 15 seconds |
 | `w` | On My Matchup, hold for the week's points (or toggle, in a terminal without key release events) |
 | `↑` `↓` or `k` `j` | On My Roster, move the cursor over the lineup |
 | `enter` | On My Roster, pick up the player under the cursor, then press it again on a slot to move him there. A player in that slot swaps with him. The `Bench` label is the slot for moving a starter to the bench. |
