@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"time"
-	_ "time/tzdata"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -18,7 +17,7 @@ import (
 
 // snapshotVersion changes whenever a snapshot field changes, so a file
 // written by an older build loads as no snapshot.
-const snapshotVersion = 3
+const snapshotVersion = 4
 
 // snapshot is every startup dataset from the last run that loaded all of them.
 type snapshot struct {
@@ -28,25 +27,16 @@ type snapshot struct {
 	Matchups   []espn.Matchup
 	Rosters    []espn.TeamRoster
 	FreeAgents []espn.PoolPlayer
+	Schedule   espn.ProSchedule
 }
 
 // espnDayRollover is how long after midnight Eastern ESPN starts the next
 // scoring period. Unmeasured; 0 errs toward dropping a snapshot near midnight.
 const espnDayRollover = 0 * time.Hour
 
-var eastern = mustLoadLocation("America/New_York")
-
-func mustLoadLocation(name string) *time.Location {
-	loc, err := time.LoadLocation(name)
-	if err != nil {
-		panic(err)
-	}
-	return loc
-}
-
 // espnDay is the ESPN game day t falls on, as a date.
 func espnDay(t time.Time) string {
-	return t.In(eastern).Add(-espnDayRollover).Format(time.DateOnly)
+	return t.In(espn.Eastern).Add(-espnDayRollover).Format(time.DateOnly)
 }
 
 // snapshotPath is one file per league and season, so another season's
@@ -104,6 +94,7 @@ func (m model) seed(s snapshot) model {
 	m.matchups = result[[]espn.Matchup]{val: s.Matchups, asOf: s.SavedAt}
 	m.rosters = result[[]espn.TeamRoster]{val: s.Rosters, asOf: s.SavedAt}
 	m.freeAgents = result[[]espn.PoolPlayer]{val: s.FreeAgents, asOf: s.SavedAt}
+	m.schedule = result[espn.ProSchedule]{val: s.Schedule, asOf: s.SavedAt}
 	m.savedAt = s.SavedAt
 	return m
 }
@@ -119,6 +110,7 @@ func (m model) stamps() []stamp {
 		{m.matchups.asOf, m.matchups.err},
 		{m.rosters.asOf, m.rosters.err},
 		{m.freeAgents.asOf, m.freeAgents.err},
+		{m.schedule.asOf, m.schedule.err},
 	}
 }
 
@@ -141,6 +133,7 @@ func (m model) save() tea.Cmd {
 		Matchups:   m.matchups.val,
 		Rosters:    m.rosters.val,
 		FreeAgents: m.freeAgents.val,
+		Schedule:   m.schedule.val,
 	}
 	path := m.snapshotPath
 	return func() tea.Msg {

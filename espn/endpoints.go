@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"time"
 )
 
 // League returns settings, teams with records and seeds, members, and season status.
@@ -134,4 +135,38 @@ func (c *Client) RecentActivity(ctx context.Context, size int) ([]Activity, erro
 	}
 	err := c.get(ctx, c.leaguePath("/communication/"), []string{"kona_league_communication"}, nil, filter, &out)
 	return out.Topics, err
+}
+
+// ProSchedule returns the NBA season's schedule in scoring periods (days).
+func (c *Client) ProSchedule(ctx context.Context) (ProSchedule, error) {
+	var out struct {
+		Settings struct {
+			ProTeams []struct {
+				ID                      int `json:"id"`
+				ProGamesByScoringPeriod map[int][]struct {
+					Date int64 `json:"date"` // tip-off, Unix milliseconds
+				} `json:"proGamesByScoringPeriod"`
+			} `json:"proTeams"`
+		} `json:"settings"`
+	}
+	if err := c.get(ctx, "", []string{"proTeamSchedules_wl"}, nil, nil, &out); err != nil {
+		return ProSchedule{}, err
+	}
+	s := ProSchedule{Days: make(map[int][]int, len(out.Settings.ProTeams))}
+	for _, t := range out.Settings.ProTeams {
+		if len(t.ProGamesByScoringPeriod) == 0 {
+			continue // team 0, ESPN's stand-in for free agents
+		}
+		s.Days[t.ID] = slices.Sorted(maps.Keys(t.ProGamesByScoringPeriod))
+		for day, games := range t.ProGamesByScoringPeriod {
+			if len(games) > 0 && s.Day1.IsZero() {
+				tip := time.UnixMilli(games[0].Date).In(Eastern)
+				s.Day1 = time.Date(tip.Year(), tip.Month(), tip.Day()-(day-1), 0, 0, 0, 0, Eastern)
+			}
+		}
+	}
+	if s.Day1.IsZero() {
+		return ProSchedule{}, fmt.Errorf("espn: pro schedule has no games")
+	}
+	return s, nil
 }

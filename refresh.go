@@ -89,6 +89,10 @@ func (m model) refresh(s scope) (model, tea.Cmd) {
 	if s == scopeFull {
 		m.lastFull = time.Now()
 		cmds = append(cmds, fetch(m.client.League))
+		// The schedule hardly changes, so a round fetches it only until one holds.
+		if m.schedule.asOf.IsZero() {
+			cmds = append(cmds, fetch(m.client.ProSchedule))
+		}
 	} else {
 		cmds = append(cmds, m.fetchToday(m.league.val)...)
 	}

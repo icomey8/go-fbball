@@ -6,6 +6,8 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
+	_ "time/tzdata"
 )
 
 type League struct {
@@ -51,11 +53,13 @@ type RosterSettings struct {
 }
 
 type Status struct {
-	CurrentMatchupPeriod int  `json:"currentMatchupPeriod"`
-	FirstScoringPeriod   int  `json:"firstScoringPeriod"`
-	FinalScoringPeriod   int  `json:"finalScoringPeriod"`
-	LatestScoringPeriod  int  `json:"latestScoringPeriod"`
-	IsActive             bool `json:"isActive"`
+	CurrentMatchupPeriod int `json:"currentMatchupPeriod"`
+	FirstScoringPeriod   int `json:"firstScoringPeriod"`
+	FinalScoringPeriod   int `json:"finalScoringPeriod"`
+	LatestScoringPeriod  int `json:"latestScoringPeriod"`
+	// TransactionScoringPeriod is the first day a player added now can score.
+	TransactionScoringPeriod int  `json:"transactionScoringPeriod"`
+	IsActive                 bool `json:"isActive"`
 }
 
 type Member struct {
@@ -286,4 +290,39 @@ func (m ActivityMessage) TeamID() int {
 		return m.For
 	}
 	return m.To
+}
+
+// Eastern is ESPN's time zone: a scoring period is one day in it.
+var Eastern = mustLoadLocation("America/New_York")
+
+func mustLoadLocation(name string) *time.Location {
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		panic(err)
+	}
+	return loc
+}
+
+// ProSchedule is the NBA season's schedule in scoring periods (days).
+type ProSchedule struct {
+	Day1 time.Time     // the date of scoring period 1, midnight Eastern
+	Days map[int][]int // the days each pro team plays on, in order
+}
+
+// WeekEnd is the last day of a schedule week: a Sunday, the first one on
+// or after day 1 for week 1, and seven days later for each week after.
+func (s ProSchedule) WeekEnd(week int) int {
+	firstSunday := 1 + (7-int(s.Day1.In(Eastern).Weekday()))%7
+	return firstSunday + 7*(week-1)
+}
+
+// Games counts the days from first through last that a pro team plays on.
+func (s ProSchedule) Games(proTeamID, first, last int) int {
+	n := 0
+	for _, d := range s.Days[proTeamID] {
+		if d >= first && d <= last {
+			n++
+		}
+	}
+	return n
 }

@@ -88,6 +88,7 @@ type model struct {
 	rosters    result[[]espn.TeamRoster]
 	freeAgents result[[]espn.PoolPlayer]
 	games      result[[]espn.Game]
+	schedule   result[espn.ProSchedule]
 	// onCourt is whether each player in a live game of my matchup is on
 	// the floor, keyed by player id.
 	onCourt result[map[int]bool]
@@ -184,6 +185,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		next, cmd := land(&m, &m.games, msg)
 		m = next.(model)
 		return m, tea.Batch(cmd, onCourt, m.animate())
+	case fetched[espn.ProSchedule]:
+		return land(&m, &m.schedule, msg)
 	case fetched[map[int]bool]:
 		return land(&m, &m.onCourt, msg)
 	case moved:

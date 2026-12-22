@@ -837,11 +837,11 @@ func TestFreeAgentRowShowsPositionsTeamInjuryAveragesAndTrend(t *testing.T) {
 	flat := freeAgent("Flat Guard", []int{atPG}, 9, 1, split("002027", 12.3), split("012027", 10), split("022027", 11))
 	flat.Player.Ownership.PercentChange = 0.4
 
-	rows, _ := listRows(freeAgentsPage(t, nil, riser, faller, flat))
+	rows, _ := listRows(scheduled(freeAgentsPage(t, nil, riser, faller, flat)))
 	want := []string{
-		"Wing Riser SG/SF LAL OUT 29.7 - 31.0 71.6% ▲ 1.5",
-		"Flat Guard PG GSW 12.3 10.0 11.0 1.0% 0.4",
-		"Big Faller PF/C BOS - - - 8.4% ▼ 2.0",
+		"Wing Riser SG/SF LAL OUT 3 29.7 - 31.0 71.6% ▲ 1.5",
+		"Flat Guard PG GSW 2 12.3 10.0 11.0 1.0% 0.4",
+		"Big Faller PF/C BOS 0 - - - 8.4% ▼ 2.0",
 	}
 	if !slices.Equal(rows, want) {
 		t.Errorf("rows:\n%s\nwant (a missing average as -, never last season's or the projection):\n%s", strings.Join(rows, "\n"), strings.Join(want, "\n"))
@@ -883,16 +883,37 @@ func TestFreeAgentsPositionFilterKeepsEligiblePlayers(t *testing.T) {
 	}
 }
 
-func TestFreeAgentsSortCyclesAvgL7OwnTrend(t *testing.T) {
-	m := freeAgentsPage(t, nil,
+// scheduled is m once the schedule lands. The league's day is the Tuesday
+// of week 3 (day 1 is a Tuesday, so week 3 runs from day 14 to day 20),
+// and a pickup made now first scores on day 15. Day 21 is week 4.
+func scheduled(m tea.Model) tea.Model {
+	l := rosterLeague()
+	l.ScoringPeriodID, l.Status.CurrentMatchupPeriod, l.Status.TransactionScoringPeriod = 14, 3, 15
+	l.Settings.ScheduleSettings.MatchupPeriods = map[int][]int{3: {3}}
+	m, _ = m.Update(fetched[espn.League]{at: fetchedAt.Add(time.Second), val: l})
+	m, _ = m.Update(fetched[espn.ProSchedule]{at: fetchedAt, val: espn.ProSchedule{
+		Day1: time.Date(2026, 10, 20, 0, 0, 0, 0, espn.Eastern),
+		Days: map[int][]int{
+			13: {12, 15, 17, 20, 21}, // LAL
+			9:  {14, 16, 19},         // GSW
+			2:  {13, 21},             // BOS
+			1:  {15, 16, 17, 18},     // ATL
+		},
+	}})
+	return m
+}
+
+func TestFreeAgentsSortCyclesAvgGamesL7OwnTrend(t *testing.T) {
+	m := scheduled(freeAgentsPage(t, nil,
 		rated("Steady", 30, 20, 10, 0),
 		rated("Hot", 20, 40, 5, -3),
 		rated("Popular", 10, 10, 90, 1),
 		rated("Rising", 25, 15, 1, 8),
 		freeAgent("Unseen", []int{atC}, 1, 50),
-	)
+	))
 	for _, want := range [][]string{
 		{"Steady", "Rising", "Hot", "Popular", "Unseen"},
+		{"Unseen", "Steady", "Rising", "Hot", "Popular"},
 		{"Hot", "Steady", "Rising", "Popular", "Unseen"},
 		{"Popular", "Unseen", "Steady", "Hot", "Rising"},
 		{"Rising", "Popular", "Steady", "Unseen", "Hot"},
@@ -986,7 +1007,7 @@ func TestManyPositionsShortenToTheFirstAndACount(t *testing.T) {
 	swing.Player.Ownership.PercentChange = -0.04
 	m := freeAgentsPage(t, nil, swing)
 	rows, _ := listRows(m)
-	if want := "Swing Man PG+2 LAL 30.0 - - 100.0% 0.0"; len(rows) != 1 || rows[0] != want {
+	if want := "Swing Man PG+2 LAL - 30.0 - - 100.0% 0.0"; len(rows) != 1 || rows[0] != want {
 		t.Errorf("row = %q, want %q", rows, want)
 	}
 	if got := card(m); got[1] != "PG/SG/SF · LAL · 100.0% owned" {

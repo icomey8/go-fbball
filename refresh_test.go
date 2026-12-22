@@ -68,6 +68,7 @@ func loadedModel(t *testing.T) model {
 		fetched[[]espn.Matchup]{val: []espn.Matchup{{Home: side(myTeam, 101)}}, at: time.Now()},
 		fetched[[]espn.TeamRoster]{at: time.Now()},
 		fetched[[]espn.PoolPlayer]{at: time.Now()},
+		fetched[espn.ProSchedule]{at: time.Now()},
 	} {
 		m, _ = m.Update(msg)
 	}
