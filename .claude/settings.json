@@ -1,0 +1,29 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(curl *lm-api-writes*)",
+      "Bash(security find-generic-password *)",
+      "Bash(security dump-keychain*)",
+      "Bash(git * --hard*)",
+      "Bash(git checkout -- *)",
+      "Bash(git stash drop *)",
+      "Bash(git clean *)",
+      "Bash(git restore *)",
+      "Edit(/.claude/hooks/**)",
+      "Edit(/.claude/settings.json)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/on-stop.sh",
+            "timeout": 300
+          }
+        ]
+      }
+    ]
+  }
+}
