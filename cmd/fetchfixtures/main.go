@@ -18,7 +18,7 @@ import (
 	"fbball_tui/espn"
 )
 
-const freeAgentLimit = 25
+const freeAgentLimit = 50
 
 func main() {
 	season := flag.Int("season", 2027, "season id: the year the NBA season ends")

@@ -65,11 +65,9 @@ func loadedModel(t *testing.T) model {
 	for _, msg := range []tea.Msg{
 		fetched[espn.League]{val: testSnapshot().League, at: time.Now()},
 		fetched[[]espn.Game]{val: []espn.Game{{Start: time.Now().Add(-time.Hour), State: espn.GameLive}}, at: time.Now()},
-		fetched[map[int]string]{val: map[int]string{}, at: time.Now()},
 		fetched[[]espn.Matchup]{val: []espn.Matchup{{Home: side(myTeam, 101)}}, at: time.Now()},
 		fetched[[]espn.TeamRoster]{at: time.Now()},
 		fetched[[]espn.PoolPlayer]{at: time.Now()},
-		fetched[[]espn.Activity]{at: time.Now()},
 	} {
 		m, _ = m.Update(msg)
 	}

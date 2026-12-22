@@ -172,6 +172,7 @@ func (p Player) InjuryLabel() string {
 type Ownership struct {
 	PercentOwned   float64 `json:"percentOwned"`
 	PercentStarted float64 `json:"percentStarted"`
+	PercentChange  float64 `json:"percentChange"` // recent change in PercentOwned, in percentage points
 }
 
 // StatSplit is one slice of a player's stats. ID encodes the slice: two
