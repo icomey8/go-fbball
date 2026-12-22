@@ -29,12 +29,13 @@ type faView struct {
 // in lineup slot order: slot 0 is PG through slot 4, C.
 var faPositions = []string{"All", "PG", "SG", "SF", "PF", "C"}
 
-// faSorts are the list's orders, each highest first.
+// faSorts are the list's orders, each highest first, ties by season Avg.
 var faSorts = []struct {
 	name string
 	key  func(r faRow) float64
 }{
 	{"Avg", func(r faRow) float64 { return r.avg.rank() }},
+	{"Games", func(r faRow) float64 { return float64(r.games) }},
 	{"L7", func(r faRow) float64 { return r.l7.rank() }},
 	{"Own", func(r faRow) float64 { return r.pool.Player.Ownership.PercentOwned }},
 	{"Trend", func(r faRow) float64 { return r.pool.Player.Ownership.PercentChange }},
@@ -80,12 +81,16 @@ type faRow struct {
 	pool         espn.PoolPlayer
 	positions    []string
 	avg, l7, l15 average
+	// games counts the games he has left this matchup that a pickup made
+	// now would count for; -1 until the schedule loads.
+	games int
 }
 
 // freeAgentRows is the list as the page shows it: the free agents at the
 // chosen position, in the chosen order.
 func (m model) freeAgentRows() []faRow {
 	season := m.league.val.SeasonID
+	first, last, scheduled := m.pickupDays()
 	var rows []faRow
 	for _, pp := range m.freeAgents.val {
 		r := faRow{
@@ -94,14 +99,33 @@ func (m model) freeAgentRows() []faRow {
 			avg:       averageOf(pp.Player, espn.SplitSeasonTotal, season),
 			l7:        averageOf(pp.Player, espn.SplitLast7, season),
 			l15:       averageOf(pp.Player, espn.SplitLast15, season),
+			games:     -1,
+		}
+		if scheduled {
+			r.games = m.schedule.val.Games(pp.Player.ProTeamID, first, last)
 		}
 		if m.fa.pos == 0 || slices.Contains(r.positions, faPositions[m.fa.pos]) {
 			rows = append(rows, r)
 		}
 	}
 	key := faSorts[m.fa.sort].key
-	slices.SortStableFunc(rows, func(a, b faRow) int { return cmp.Compare(key(b), key(a)) })
+	slices.SortStableFunc(rows, func(a, b faRow) int {
+		return cmp.Or(cmp.Compare(key(b), key(a)), cmp.Compare(b.avg.rank(), a.avg.rank()))
+	})
 	return rows
+}
+
+// pickupDays is the first and last day of the current matchup that a
+// player added now would score on: from the league's transaction day to
+// the end of the matchup's last schedule week. ok is false until the
+// schedule loads.
+func (m model) pickupDays() (first, last int, ok bool) {
+	l := m.league.val
+	weeks := l.Settings.ScheduleSettings.MatchupPeriods[l.Status.CurrentMatchupPeriod]
+	if m.schedule.asOf.IsZero() || len(weeks) == 0 {
+		return 0, 0, false
+	}
+	return max(l.ScoringPeriodID, l.Status.TransactionScoringPeriod), m.schedule.val.WeekEnd(weeks[len(weeks)-1]), true
 }
 
 // selectedFreeAgent is the row under the cursor, and false when no free
@@ -156,10 +180,11 @@ const (
 	faPosWidth    = 5
 	faTeamWidth   = 4
 	faStatusWidth = 4
+	faGamesWidth  = 3
 	faAvgWidth    = 5
 	faOwnWidth    = 6
 	faTrendWidth  = 5
-	faNameWidth   = faListWidth - markWidth - faPosWidth - faTeamWidth - faStatusWidth - 3*faAvgWidth - faOwnWidth - faTrendWidth - 8
+	faNameWidth   = faListWidth - markWidth - faPosWidth - faTeamWidth - faStatusWidth - faGamesWidth - 3*faAvgWidth - faOwnWidth - faTrendWidth - 9
 	faStatWidth   = 4
 	faSwapName    = faCardWidth - slotCellWidth - 2*faAvgWidth - 3
 )
@@ -225,8 +250,8 @@ func listTitle(n, top int) string {
 // listLines is the header and the rows shown, padded to the full box so
 // the page keeps its height when the filter leaves few players.
 func listLines(rows []faRow, cursor, top int) []string {
-	lines := []string{faint.Render(fmt.Sprintf("%*s%-*s %-*s %-*s %*s %*s %*s %*s %*s %*s",
-		markWidth, "", faNameWidth, "Player", faPosWidth, "Pos", faTeamWidth, "Team", faStatusWidth, "",
+	lines := []string{faint.Render(fmt.Sprintf("%*s%-*s %-*s %-*s %*s %*s %*s %*s %*s %*s %*s",
+		markWidth, "", faNameWidth, "Player", faPosWidth, "Pos", faTeamWidth, "Team", faStatusWidth, "", faGamesWidth, "Gms",
 		faAvgWidth, "Avg", faAvgWidth, "L7", faAvgWidth, "L15", faOwnWidth, "Own", faTrendWidth, "Trend"))}
 	for i := top; i < min(len(rows), top+faListRows); i++ {
 		lines = append(lines, listRow(rows[i], i == cursor))
@@ -247,8 +272,15 @@ func listRow(r faRow, selected bool) string {
 	return mark + padRight(name, shorten(p.FullName, faNameWidth), faNameWidth) + " " +
 		fmt.Sprintf("%-*s %-*s ", faPosWidth, posLabel(r.positions, faPosWidth), faTeamWidth, espn.ProTeams[p.ProTeamID]) +
 		statusStyle(status).Render(fmt.Sprintf("%-*.*s", faStatusWidth, faStatusWidth, status)) +
-		fmt.Sprintf(" %*s %*s %*s %*.1f%% ", faAvgWidth, r.avg, faAvgWidth, r.l7, faAvgWidth, r.l15, faOwnWidth-1, p.Ownership.PercentOwned) +
+		fmt.Sprintf(" %*s %*s %*s %*s %*.1f%% ", faGamesWidth, gamesCell(r.games), faAvgWidth, r.avg, faAvgWidth, r.l7, faAvgWidth, r.l15, faOwnWidth-1, p.Ownership.PercentOwned) +
 		trendCell(p.Ownership.PercentChange)
+}
+
+func gamesCell(games int) string {
+	if games < 0 {
+		return "-"
+	}
+	return fmt.Sprint(games)
 }
 
 // trendCell is the change in percent owned: a green ▲ for a rise of a

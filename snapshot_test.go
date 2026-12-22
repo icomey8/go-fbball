@@ -18,7 +18,7 @@ import (
 )
 
 // evening is 8pm Eastern, well clear of the day boundary.
-var evening = time.Date(2026, 12, 19, 20, 0, 0, 0, eastern)
+var evening = time.Date(2026, 12, 19, 20, 0, 0, 0, espn.Eastern)
 
 func testSnapshot() snapshot {
 	return snapshot{
@@ -28,6 +28,7 @@ func testSnapshot() snapshot {
 		Matchups: []espn.Matchup{{Home: side(myTeam, 101)}},
 		FreeAgents: []espn.PoolPlayer{freeAgent("Pickup Option", []int{atPG}, 13, 50,
 			espn.StatSplit{ID: "002027", Stats: espn.StatLine{35: math.Inf(1)}})},
+		Schedule: espn.ProSchedule{Day1: time.Date(2026, 10, 20, 0, 0, 0, 0, espn.Eastern).UTC(), Days: map[int][]int{13: {1, 3}}},
 	}
 }
 
@@ -102,7 +103,7 @@ func TestSnapshotThatShouldNotShowLoadsAsNone(t *testing.T) {
 	oldVersion := testSnapshot()
 	oldVersion.Version = snapshotVersion - 1
 	yesterday := testSnapshot()
-	yesterday.SavedAt = time.Date(2026, 12, 18, 23, 59, 0, 0, eastern)
+	yesterday.SavedAt = time.Date(2026, 12, 18, 23, 59, 0, 0, espn.Eastern)
 
 	tests := []struct {
 		name string
@@ -199,7 +200,7 @@ func TestLiveErrorOverSnapshotKeepsThePage(t *testing.T) {
 func TestRefreshCountsEveryStartupFetch(t *testing.T) {
 	m := startedModel(t).(model)
 	if m.pending != 2 {
-		t.Fatalf("pending = %d after refresh, want 2 (scoreboard, league)", m.pending)
+		t.Fatalf("pending = %d after refresh, want 2 (scoreboard, league; the saved schedule stands)", m.pending)
 	}
 	next, _ := m.Update(fetched[espn.League]{at: time.Now()})
 	if got := next.(model).pending; got != 4 {

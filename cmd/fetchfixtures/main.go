@@ -85,6 +85,9 @@ func main() {
 
 	_, err = client.Players(ctx)
 	save("players", err)
+
+	_, err = client.ProSchedule(ctx)
+	save("pro_schedule", err)
 }
 
 type recorder struct {

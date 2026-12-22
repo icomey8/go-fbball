@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -177,6 +178,39 @@ func TestFreeAgents(t *testing.T) {
 	}
 	if trending == 0 {
 		t.Error("no free agent has an ownership change; is percentChange decoded?")
+	}
+}
+
+func TestProSchedule(t *testing.T) {
+	s, err := fixtureClient(t, "pro_schedule").ProSchedule(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Days) != 30 {
+		t.Errorf("%d teams have a schedule, want 30", len(s.Days))
+	}
+	for team, days := range s.Days {
+		if len(days) != 82 || !slices.IsSorted(days) {
+			t.Errorf("%s plays on %d days, want 82 in order", ProTeams[team], len(days))
+		}
+	}
+	if h, m, _ := s.Day1.In(Eastern).Clock(); h != 0 || m != 0 {
+		t.Errorf("day 1 is %v, want midnight Eastern", s.Day1)
+	}
+}
+
+func TestProScheduleWeeksEndOnSunday(t *testing.T) {
+	tuesday := ProSchedule{Day1: time.Date(2026, 10, 20, 0, 0, 0, 0, Eastern)}
+	sunday := ProSchedule{Day1: time.Date(2026, 10, 18, 0, 0, 0, 0, Eastern)}
+	for _, tt := range []struct {
+		s          ProSchedule
+		week, want int
+	}{
+		{tuesday, 1, 6}, {tuesday, 10, 69}, {sunday, 1, 1}, {sunday, 2, 8},
+	} {
+		if got := tt.s.WeekEnd(tt.week); got != tt.want {
+			t.Errorf("day 1 %s: week %d ends on day %d, want %d", tt.s.Day1.Weekday(), tt.week, got, tt.want)
+		}
 	}
 }
 
