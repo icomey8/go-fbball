@@ -17,12 +17,12 @@ import (
 // position filter still lists a full box.
 const freeAgentLimit = 50
 
-// faView is the Free Agents page's state. pos, sort, and split index
-// faPositions, faSorts, and faSplits. cursor is the selected row of the
-// list and top is the first row the box shows; window keeps both in range.
+// faView is the Free Agents page's state. pos and sort index
+// faPositions and faSorts. cursor is the selected row of the list and top
+// is the first row the box shows; window keeps both in range.
 type faView struct {
-	cursor, top      int
-	pos, sort, split int
+	cursor, top int
+	pos, sort   int
 }
 
 // faPositions are the position filters. "All" first, then the positions
@@ -39,14 +39,6 @@ var faSorts = []struct {
 	{"L7", func(r faRow) float64 { return r.l7.rank() }},
 	{"Own", func(r faRow) float64 { return r.pool.Player.Ownership.PercentOwned }},
 	{"Trend", func(r faRow) float64 { return r.pool.Player.Ownership.PercentChange }},
-}
-
-// faSplits are the stat windows the player card shows.
-var faSplits = []struct{ name, prefix string }{
-	{"Season", espn.SplitSeasonTotal},
-	{"L30", espn.SplitLast30},
-	{"L15", espn.SplitLast15},
-	{"L7", espn.SplitLast7},
 }
 
 // average is fantasy points per game in one window. ok is false when the
@@ -185,7 +177,6 @@ const (
 	faOwnWidth    = 6
 	faTrendWidth  = 5
 	faNameWidth   = faListWidth - markWidth - faPosWidth - faTeamWidth - faStatusWidth - faGamesWidth - 3*faAvgWidth - faOwnWidth - faTrendWidth - 9
-	faStatWidth   = 4
 	faSwapName    = faCardWidth - slotCellWidth - 2*faAvgWidth - 3
 )
 
@@ -297,8 +288,8 @@ func trendCell(change float64) string {
 }
 
 // cardLines is the Player panel for the selected free agent: who he is,
-// his per-game stats in the chosen window, and the players on my roster
-// he could replace.
+// his season, most useful first, and the players on my roster he could
+// replace.
 func (m model) cardLines() []string {
 	r, ok := m.selectedFreeAgent()
 	if !ok {
@@ -311,14 +302,9 @@ func (m model) cardLines() []string {
 		faint.Render(cardSubtitle(r)),
 		"",
 	}
-	names := make([]string, len(faSplits))
-	for i, s := range faSplits {
-		names[i] = s.name
-	}
-	lines = append(lines, chips(names, m.fa.split), "")
-	lines = append(lines, statLines(p, espn.SplitID(faSplits[m.fa.split].prefix, m.league.val.SeasonID))...)
+	lines = append(lines, m.statLines(r)...)
 	if mine, ok := m.myLineup(); ok {
-		lines = append(lines, "", faint.Render("Would replace · season Avg"))
+		lines = append(lines, title("Would replace · season Avg", faCardWidth), "")
 		lines = append(lines, replaceLines(r, mine)...)
 	}
 	return lines
@@ -332,27 +318,54 @@ func cardSubtitle(r faRow) string {
 	return posLabel(r.positions, faCardWidth-2-len(rest)) + rest
 }
 
-// statLines is a traditional per-game statline from the split with this
-// id, always four lines so the panel below it stays put.
-func statLines(p espn.Player, splitID string) []string {
-	i := slices.IndexFunc(p.Stats, func(s espn.StatSplit) bool { return s.ID == splitID })
-	if i < 0 || len(p.Stats[i].Stats) == 0 {
-		return []string{faint.Render("No games in this window"), "", "", ""}
+// seasonSplit is the player's stats this season. ok is false when he has
+// not played.
+func seasonSplit(p espn.Player, season int) (split espn.StatSplit, ok bool) {
+	id := espn.SplitID(espn.SplitSeasonTotal, season)
+	for _, s := range p.Stats {
+		if s.ID == id {
+			return s, len(s.Stats) > 0
+		}
 	}
-	s := p.Stats[i]
+	return espn.StatSplit{}, false
+}
+
+// statLines is the player's season, most useful first: his fantasy points
+// and how much he plays, then his box score in three rows that go from bold
+// to faint. It is always ten lines so the panel below stays put.
+func (m model) statLines(r faRow) []string {
+	season := m.league.val.SeasonID
+	s, ok := seasonSplit(r.pool.Player, season)
+	if !ok {
+		lines := make([]string, 10)
+		lines[0] = faint.Render("No games this season")
+		return lines
+	}
 	a := s.AverageStats
-	cell := func(name, value string) string {
-		return faint.Render(fmt.Sprintf("%-*s", faStatWidth, name)) + fmt.Sprintf("%*s", faAvgWidth, value)
-	}
-	row := func(cells ...string) string { return strings.Join(cells, "  ") }
+	bold := lipgloss.NewStyle().Bold(true)
+
 	f1 := func(v float64) string { return fmt.Sprintf("%.1f", v) }
 	pct := func(v float64) string { return strings.TrimPrefix(fmt.Sprintf("%.3f", v), "0") }
 	return []string{
-		row(cell("GP", fmt.Sprintf("%.0f", s.Stats[42])), cell("MIN", f1(a[40])), cell("FPTS", oneDecimal(s.AppliedAverage))),
-		row(cell("PTS", f1(a[0])), cell("REB", f1(a[6])), cell("AST", f1(a[3]))),
-		row(cell("STL", f1(a[2])), cell("BLK", f1(a[1])), cell("TO", f1(a[11]))),
-		row(cell("FG%", pct(a[19])), cell("FT%", pct(a[20])), cell("3PM", f1(a[17]))),
+		heldStyle.Bold(true).Render(r.avg.String()+" FPTS") + "   " +
+			faint.Render(f1(a[40])+" min"),
+		"",
+		title("Per game", faCardWidth),
+		"",
+		bold.Render(statRow(f1(a[0]), "PTS", f1(a[6]), "REB", f1(a[3]), "AST")),
+		"",
+		statRow(f1(a[2]), "STL", f1(a[1]), "BLK", f1(a[17]), "3PM"),
+		"",
+		faint.Render(statRow(pct(a[19]), "FG%", pct(a[20]), "FT%", f1(a[11]), "TO")),
+		"",
 	}
+}
+
+// statRow is three values, each with its label, as "12.9 PTS    5.3  REB".
+// Values and labels each start in the same column on every row. A value is
+// cut to four characters, so a perfect 1.000 reads 1.00.
+func statRow(v1, name1, v2, name2, v3, name3 string) string {
+	return fmt.Sprintf("%-4.4s %-3s    %-4.4s %-3s    %-4.4s %-3s", v1, name1, v2, name2, v3, name3)
 }
 
 // replaceLines is up to three players on my roster, IR aside, who share a
@@ -415,8 +428,6 @@ func freeAgentKeys(m model, key string) (next model, cmd tea.Cmd, handled bool) 
 	case "s":
 		m.fa.sort = (m.fa.sort + 1) % len(faSorts)
 		m.fa.cursor, m.fa.top = 0, 0
-	case "t":
-		m.fa.split = (m.fa.split + 1) % len(faSplits)
 	default:
 		return m, nil, false
 	}
@@ -434,5 +445,5 @@ func (v faView) move(delta, n int) faView {
 // freeAgentHints are the Free Agents page's footer keys, before the keys
 // every page has.
 func freeAgentHints(model) []keyHint {
-	return []keyHint{{"↑↓", "select"}, {"p", "pos"}, {"s", "sort"}, {"t", "stats"}}
+	return []keyHint{{"↑↓", "select"}, {"p", "pos"}, {"s", "sort"}}
 }
