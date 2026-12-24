@@ -360,3 +360,44 @@ func TestOnCourtFetchStartsOnlyForLiveGamesInMyMatchup(t *testing.T) {
 		})
 	}
 }
+
+// With no snapshot, the scoreboard can land before the matchup that says
+// which of its games to look up.
+func TestOnCourtFetchWaitsForTheFirstMatchup(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"boxscore": {"players": [{"statistics": [{"athletes": [{"active": false, "athlete": {"id": "1"}}]}]}]}}`)
+	}))
+	t.Cleanup(srv.Close)
+
+	mine := side(myTeam, 101)
+	mine.RosterForCurrentScoringPeriod.Entries = []espn.RosterEntry{onPro(0, 1, 17)}
+	games := fetched[[]espn.Game]{val: []espn.Game{{ID: "8", Start: time.Now().Add(-time.Hour), State: espn.GameLive, Teams: []int{17, 27}}}, at: time.Now()}
+	matchups := fetched[[]espn.Matchup]{val: []espn.Matchup{{Home: mine}}, at: time.Now()}
+
+	for name, order := range map[string][]tea.Msg{
+		"scoreboard first": {games, matchups},
+		"matchup first":    {matchups, games},
+	} {
+		t.Run(name, func(t *testing.T) {
+			start := newTestModel()
+			start.client.SummaryURL = srv.URL
+			m, _ := start.Update(tickMsg{})
+			m, _ = m.Update(fetched[espn.League]{val: testSnapshot().League, at: time.Now()})
+			m, _ = m.Update(order[0])
+			m, cmd := m.Update(order[1])
+			var onCourt []fetched[map[int]bool]
+			for _, msg := range runAll(cmd) {
+				if f, ok := msg.(fetched[map[int]bool]); ok {
+					onCourt = append(onCourt, f)
+				}
+			}
+			if len(onCourt) != 1 {
+				t.Fatalf("started %d on-court fetches, want 1", len(onCourt))
+			}
+			m, _ = m.Update(onCourt[0])
+			if on, ok := m.(model).onCourt.val[1]; !ok || on {
+				t.Errorf("player 1 on court = %v, known = %v, want known and off the floor", on, ok)
+			}
+		})
+	}
+}

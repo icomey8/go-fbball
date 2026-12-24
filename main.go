@@ -166,7 +166,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.settle()
 	case fetched[[]espn.Matchup]:
-		return land(&m, &m.matchups, msg)
+		// The scoreboard may have landed before the first matchup did, when
+		// it was not yet known which of its games to look up.
+		first := m.matchups.asOf.IsZero()
+		m.matchups = apply(m.matchups, msg)
+		var onCourt tea.Cmd
+		if first && msg.err == nil {
+			onCourt = m.fetchOnCourt(m.games.val)
+		}
+		m.pending--
+		settled := m.settle()
+		return m, tea.Batch(onCourt, settled)
 	case fetched[[]espn.TeamRoster]:
 		return land(&m, &m.rosters, msg)
 	case fetched[[]espn.PoolPlayer]:
