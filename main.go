@@ -106,6 +106,7 @@ type model struct {
 	savedAt      time.Time
 	snapshotPath string
 	showWeek     bool
+	showKeys     bool // whether the footer lists the keys
 	keyReleases  bool
 	badges       bool
 	edit         lineupEdit
@@ -232,6 +233,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m.showWait()
 			}
 			return m.refresh(scopeFull)
+		case "?":
+			m.showKeys = !m.showKeys
 		case "tab":
 			m = m.openTab((m.activeTab + 1) % len(tabs))
 		case "shift+tab":
@@ -303,15 +306,7 @@ func (m model) View() tea.View {
 			header += strings.Repeat(" ", gap) + right
 		}
 	}
-	hints := keyHints
-	if pageHints := tabs[m.activeTab].hints; pageHints != nil {
-		hints = append(pageHints(m), keyHints...)
-	}
-	chips := make([]string, len(hints))
-	for i, h := range hints {
-		chips[i] = keyChip.Render(" "+h.key+" ") + dimChip.Render(" "+h.desc+" ")
-	}
-	footer := strings.Join(chips, " ")
+	footer := m.keyBar()
 	if live := m.liveIndicator(time.Now()); live != "" {
 		if gap := appWidth - lipgloss.Width(footer) - lipgloss.Width(live); gap >= 1 {
 			footer += strings.Repeat(" ", gap) + live
@@ -330,6 +325,24 @@ func (m model) View() tea.View {
 	v := tea.NewView(strings.Join(lines, "\n"))
 	v.KeyboardEnhancements.ReportEventTypes = true
 	return v
+}
+
+// keyBar is the left end of the footer: only the ? chip, until ? expands
+// it to list the page's keys and then the keys every page has.
+func (m model) keyBar() string {
+	hints := []keyHint{{"?", "keys"}}
+	if m.showKeys {
+		hints = []keyHint{{"?", "hide"}}
+		if pageHints := tabs[m.activeTab].hints; pageHints != nil {
+			hints = append(hints, pageHints(m)...)
+		}
+		hints = append(hints, keyHints...)
+	}
+	chips := make([]string, len(hints))
+	for i, h := range hints {
+		chips[i] = keyChip.Render(" "+h.key+" ") + dimChip.Render(" "+h.desc+" ")
+	}
+	return strings.Join(chips, " ")
 }
 
 // render shows a loading line until r has a value or an error, the error

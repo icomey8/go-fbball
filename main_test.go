@@ -192,13 +192,38 @@ func headerAndFooter(m tea.Model) (header, footer string) {
 	return lines[headerRow], lines[len(lines)-1]
 }
 
+// keyList is the footer's words once ? has expanded it.
+func keyList(m tea.Model) string {
+	_, footer := headerAndFooter(press(m, keys("?")...))
+	return words(footer)
+}
+
+func TestQuestionMarkExpandsAndHidesTheKeysOnEveryTab(t *testing.T) {
+	for _, tab := range tabs {
+		m := openTab(newTestModel(), tab.title)
+		if _, footer := headerAndFooter(m); words(footer) != "? keys" {
+			t.Errorf("%s footer = %q, want only ? keys until ? is pressed", tab.title, footer)
+		}
+		m = press(m, keys("?")...)
+		if _, footer := headerAndFooter(m); !strings.HasPrefix(words(footer), "? hide ") || !strings.HasSuffix(words(footer), "tab next 1-4 jump r refresh q quit") {
+			t.Errorf("%s footer after ? = %q, want every key", tab.title, footer)
+		}
+		if _, footer := headerAndFooter(press(m, tabKey)); !strings.HasPrefix(words(footer), "? hide ") {
+			t.Errorf("footer after leaving %s = %q, want the keys still shown", tab.title, footer)
+		}
+		if _, footer := headerAndFooter(press(m, keys("?")...)); words(footer) != "? keys" {
+			t.Errorf("%s footer after a second ? = %q, want only ? keys", tab.title, footer)
+		}
+	}
+}
+
 func TestTabBarOrderOpensOnMyMatchup(t *testing.T) {
 	var m tea.Model = newTestModel()
-	header, footer := headerAndFooter(m)
+	header, _ := headerAndFooter(m)
 	if got, want := strings.Join(strings.Fields(header), " "), "1 My Matchup 2 My Roster 3 Free Agents 4 League"; got != want {
 		t.Errorf("tab bar = %q, want %q", got, want)
 	}
-	if got, want := strings.Join(strings.Fields(footer), " "), "w week tab next 1-4 jump r refresh q quit"; got != want {
+	if got, want := keyList(m), "? hide w week tab next 1-4 jump r refresh q quit"; got != want {
 		t.Errorf("footer = %q, want %q", got, want)
 	}
 	if got := highlighted(m); got != "1 My Matchup" {
@@ -1095,8 +1120,8 @@ func TestWouldReplaceListsSamePositionPlayersLowestAverageFirst(t *testing.T) {
 }
 
 func TestFreeAgentsFooterListsThePageKeys(t *testing.T) {
-	_, footer := headerAndFooter(freeAgentsPage(t, nil, numbered(1)...))
-	if !strings.HasPrefix(words(footer), "↑↓ select p pos s sort tab next") {
+	footer := keyList(freeAgentsPage(t, nil, numbered(1)...))
+	if !strings.HasPrefix(footer, "? hide ↑↓ select p pos s sort tab next") {
 		t.Errorf("footer = %q, want the page keys before the keys every page has", footer)
 	}
 }
@@ -1284,7 +1309,7 @@ func TestMyMatchupBoldsTheHigherPointsGreen(t *testing.T) {
 func TestMyMatchupShowsWeekWhileWIsHeld(t *testing.T) {
 	m, _ := myMatchupModel(t, awayMatchups()...).Update(releaseEvents)
 	got := view(m)
-	if _, footer := headerAndFooter(m); !strings.Contains(words(footer), "hold w week") {
+	if footer := keyList(m); !strings.Contains(footer, "hold w week") {
 		t.Errorf("footer = %q, want a hint to hold w", footer)
 	}
 	before := strings.Join(scoreHeader(t, got), "\n")
@@ -1303,12 +1328,12 @@ func TestMyMatchupShowsWeekWhileWIsHeld(t *testing.T) {
 
 func TestMyMatchupWTogglesWeekWithoutReleaseEvents(t *testing.T) {
 	m := myMatchupModel(t, awayMatchups()...)
-	if _, footer := headerAndFooter(m); !strings.HasPrefix(words(footer), "w week") {
+	if footer := keyList(m); !strings.HasPrefix(footer, "? hide w week") {
 		t.Errorf("footer = %q, want w week", footer)
 	}
 	m = press(m, wKey)
 	checkScores(t, view(m), awayHeader, weekRows)
-	if _, footer := headerAndFooter(m); !strings.HasPrefix(words(footer), "w today") {
+	if footer := keyList(m); !strings.HasPrefix(footer, "? hide w today") {
 		t.Errorf("footer while showing the week = %q, want w today", footer)
 	}
 	m = press(m, wKey)
