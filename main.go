@@ -92,6 +92,10 @@ type model struct {
 	// onCourt is whether each player in a live game of my matchup is on
 	// the floor, keyed by player id.
 	onCourt result[map[int]bool]
+	// day is the day My Matchup shows, and 0 is today, so the page follows
+	// the league to the next day. days holds the other days fetched so far.
+	day  int
+	days map[int]result[dayScores]
 	// pending counts the current round's fetches still running, lastFull
 	// is when the latest full round began, and tick numbers the one tick
 	// that may start the next round.
@@ -129,7 +133,7 @@ type tab struct {
 
 // tabs lists every page in tab bar order. Adding a page means adding a row.
 var tabs = []tab{
-	{title: "My Matchup", view: viewMyMatchup, hints: matchupHints},
+	{title: "My Matchup", view: viewMyMatchup, keys: matchupKeys, hints: matchupHints},
 	{title: "My Roster", view: viewRoster, keys: rosterKeys, hints: rosterHints},
 	{title: "Free Agents", view: viewFreeAgents, keys: freeAgentKeys, hints: freeAgentHints},
 	{title: "League", view: viewLeague},
@@ -158,7 +162,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err == nil {
 			league := msg.val
 			m.pending += 3
+			// Refetch the day My Matchup shows, or go back to today if the
+			// league has moved on to that day or to a new matchup.
+			shownDay := m.showDay(m.shownDay())
 			return m, tea.Batch(append(m.fetchToday(league),
+				shownDay,
 				fetch(func(ctx context.Context) ([]espn.PoolPlayer, error) {
 					return m.client.FreeAgents(ctx, league.ScoringPeriodID, freeAgentLimit)
 				}),
@@ -199,6 +207,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return land(&m, &m.schedule, msg)
 	case fetched[map[int]bool]:
 		return land(&m, &m.onCourt, msg)
+	case fetched[dayScores]:
+		if m.days == nil {
+			m.days = map[int]result[dayScores]{}
+		}
+		day := m.days[msg.val.day]
+		next, cmd := land(&m, &day, msg)
+		m.days[msg.val.day] = day
+		return next, cmd
 	case moved:
 		return m.onMoved(msg)
 	case uv.KittyGraphicsEvent:

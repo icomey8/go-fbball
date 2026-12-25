@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -198,7 +200,7 @@ func TestTabBarOrderOpensOnMyMatchup(t *testing.T) {
 	if got, want := strings.Join(strings.Fields(header), " "), "1 My Matchup 2 My Roster 3 Free Agents 4 League"; got != want {
 		t.Errorf("tab bar = %q, want %q", got, want)
 	}
-	if got, want := strings.Join(strings.Fields(footer), " "), "w week tab next 1-4 jump r refresh q quit"; got != want {
+	if got, want := strings.Join(strings.Fields(footer), " "), "← → day w week tab next 1-4 jump r refresh q quit"; got != want {
 		t.Errorf("footer = %q, want %q", got, want)
 	}
 	if got := highlighted(m); got != "1 My Matchup" {
@@ -1136,14 +1138,24 @@ func onTeam(proTeam int, e espn.RosterEntry) espn.RosterEntry {
 	return e
 }
 
-func myMatchupModel(t *testing.T, matchups ...espn.Matchup) tea.Model {
-	t.Helper()
-	m, cmd := newTestModel().Update(fetched[espn.League]{at: fetchedAt, val: espn.League{ScoringPeriodID: today, Teams: []espn.Team{
+// matchupLeague is in week 5 of the schedule. Day 1 is a Tuesday, so the
+// week is days 28 to 34, Monday Nov 16 to Sunday Nov 22, and today is Wed
+// Nov 18.
+func matchupLeague() espn.League {
+	l := espn.League{ScoringPeriodID: today, Teams: []espn.Team{
 		team(1, 1, "Their Team", "{THEM}"),
 		team(myTeam, 2, "My Team", "{ME}"),
 		team(7, 3, "Other Team", "{OTHER}"),
 		team(8, 4, "Another Team", "{OTHER}"),
-	}}})
+	}}
+	l.Status.CurrentMatchupPeriod = 5
+	l.Settings.ScheduleSettings.MatchupPeriods = map[int][]int{1: {1}, 5: {5}, 6: {6}}
+	return l
+}
+
+func myMatchupModel(t *testing.T, matchups ...espn.Matchup) tea.Model {
+	t.Helper()
+	m, cmd := newTestModel().Update(fetched[espn.League]{at: fetchedAt, val: matchupLeague()})
 	if cmd == nil {
 		t.Fatal("league arrived but no matchups fetch started")
 	}
@@ -1303,12 +1315,12 @@ func TestMyMatchupShowsWeekWhileWIsHeld(t *testing.T) {
 
 func TestMyMatchupWTogglesWeekWithoutReleaseEvents(t *testing.T) {
 	m := myMatchupModel(t, awayMatchups()...)
-	if _, footer := headerAndFooter(m); !strings.HasPrefix(words(footer), "w week") {
+	if _, footer := headerAndFooter(m); !strings.HasPrefix(words(footer), "← → day w week") {
 		t.Errorf("footer = %q, want w week", footer)
 	}
 	m = press(m, wKey)
 	checkScores(t, view(m), awayHeader, weekRows)
-	if _, footer := headerAndFooter(m); !strings.HasPrefix(words(footer), "w today") {
+	if _, footer := headerAndFooter(m); !strings.HasPrefix(words(footer), "← → day w today") {
 		t.Errorf("footer while showing the week = %q, want w today", footer)
 	}
 	m = press(m, wKey)
@@ -1399,6 +1411,241 @@ func TestMyMatchupTodayShowsDashUntilTipOff(t *testing.T) {
 	got := view(withGame(myMatchupModel(t, mu), espn.Game{State: espn.GamePre, Start: start}))
 	tip := start.Local().Format("3:04pm")
 	checkRows(t, got, "My Point Guy "+tip+" - PG - "+tip+" Their Point Guy", "My Center "+tip+" - C")
+}
+
+// dayServer stands in for ESPN on every day of the matchup. Yesterday (day
+// 29) my yesterday guy started and his game is over, and tomorrow (day 31)
+// my tomorrow guy starts and his game has not tipped off. Any other day has
+// the lineups of awayMatchups. While down is set, box scores fail.
+type dayServer struct {
+	down  bool
+	dates []string // each scoreboard request's dates value
+}
+
+var tomorrowTip = time.Date(2026, 11, 20, 0, 30, 0, 0, time.UTC)
+
+func (s *dayServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	if r.URL.Path == "/scoreboard" {
+		s.dates = append(s.dates, q.Get("dates"))
+		state, start := "post", tomorrowTip.AddDate(0, 0, -2)
+		if q.Get("dates") == "20261119" {
+			state, start = "pre", tomorrowTip
+		}
+		fmt.Fprintf(w, `{"events": [{"id": "8", "date": "%s", "status": {"type": {"state": "%s"}},
+			"competitions": [{"competitors": [{"team": {"id": "17"}}, {"team": {"id": "27"}}]}]}]}`, start.Format("2006-01-02T15:04Z07:00"), state)
+		return
+	}
+	if s.down {
+		http.Error(w, "ESPN is down", http.StatusInternalServerError)
+		return
+	}
+	matchups := awayMatchups()
+	switch q.Get("scoringPeriodId") {
+	case "29":
+		matchups = dayMatchup("My Yesterday Guy", game(29, 21.5))
+	case "31":
+		matchups = dayMatchup("My Tomorrow Guy", game(29, 21.5))
+	}
+	json.NewEncoder(w).Encode(map[string]any{"schedule": matchups})
+}
+
+// dayMatchup has only this player, on team 17, in my lineup.
+func dayMatchup(name string, stats ...espn.StatSplit) []espn.Matchup {
+	mine := lineupSide(myTeam, 843, []espn.RosterEntry{onTeam(17, rostered(0, name, "ACTIVE", stats...))}, map[string]float64{name: 88})
+	return []espn.Matchup{{Home: side(1, 812.5), Away: &mine}}
+}
+
+// dayPage is My Matchup on today after a finished round, with every request
+// going to the returned server.
+func dayPage(t *testing.T) (tea.Model, *dayServer) {
+	t.Helper()
+	s := &dayServer{}
+	srv := httptest.NewServer(s)
+	t.Cleanup(srv.Close)
+	m := loadedModel(t)
+	m.client.BaseURL, m.client.ScoreboardURL = srv.URL, srv.URL+"/scoreboard"
+	m.league.val, m.matchups.val = matchupLeague(), awayMatchups()
+	m.schedule.val.Day1 = time.Date(2026, 10, 20, 0, 0, 0, 0, espn.Eastern)
+	return m, s
+}
+
+// step presses a key and lands the fetch it starts.
+func step(m tea.Model, key tea.KeyPressMsg) tea.Model {
+	m, cmd := m.Update(key)
+	return landAll(m, cmd)
+}
+
+func landAll(m tea.Model, cmd tea.Cmd) tea.Model {
+	for _, msg := range runAll(cmd) {
+		m, _ = m.Update(msg)
+	}
+	return m
+}
+
+func checkIdle(t *testing.T, m tea.Model) {
+	t.Helper()
+	if got := m.(model).pending; got != 0 {
+		t.Errorf("pending = %d once every fetch landed, want 0", got)
+	}
+}
+
+var (
+	leftKey  = tea.KeyPressMsg{Code: tea.KeyLeft}
+	rightKey = tea.KeyPressMsg{Code: tea.KeyRight}
+
+	yesterdayHeader = []string{"My Team 843.0 812.5 Their Team", "999.0 Tue Nov 17 Tue Nov 17 999.0"}
+	tomorrowHeader  = []string{"My Team 843.0 812.5 Their Team", "0.0 Thu Nov 19 Thu Nov 19 0.0"}
+	yesterdayRows   = []string{"My Yesterday Guy Final 21.5 PG"}
+)
+
+func TestMyMatchupStepsBackAndForwardThroughTheDays(t *testing.T) {
+	m, _ := dayPage(t)
+	m, cmd := m.Update(leftKey)
+	checkScores(t, view(m), yesterdayHeader, []string{"Loading Tue Nov 17..."})
+	m = landAll(m, cmd)
+	checkScores(t, view(m), yesterdayHeader, yesterdayRows)
+	checkWidth(t, view(m))
+	checkIdle(t, m)
+
+	m = press(m, wKey)
+	checkScores(t, view(m), yesterdayHeader, []string{"My Yesterday Guy Final 88.0 PG"})
+	if _, footer := headerAndFooter(m); !strings.HasPrefix(words(footer), "← → day w Tue Nov 17") {
+		t.Errorf("footer while showing the week = %q, want w to name the day it returns to", footer)
+	}
+	m = press(m, wKey)
+
+	m, cmd = m.Update(rightKey)
+	if cmd != nil {
+		t.Error("stepping onto today started a fetch, want the live data already held")
+	}
+	checkScores(t, view(m), awayHeader, todayRows)
+	m, _ = m.Update(fetched[[]espn.Matchup]{at: time.Now(), val: []espn.Matchup{{Home: side(myTeam, 850)}}})
+	if got := view(m); !strings.Contains(got, "850.0") {
+		t.Errorf("today does not show the latest live score:\n%s", got)
+	}
+
+	m, srv := dayPage(t)
+	m = step(m, tea.KeyPressMsg{Code: 'l', Text: "l"})
+	checkScores(t, view(m), tomorrowHeader, []string{"My Tomorrow Guy " + tomorrowTip.Local().Format("3:04pm") + " - PG"})
+	m = step(step(m, tea.KeyPressMsg{Code: 'h', Text: "h"}), tea.KeyPressMsg{Code: 'h', Text: "h"})
+	checkScores(t, view(m), yesterdayHeader, yesterdayRows)
+	if want := []string{"20261119", "20261117"}; !slices.Equal(srv.dates, want) {
+		t.Errorf("asked the scoreboard for dates %v, want %v", srv.dates, want)
+	}
+}
+
+func TestMyMatchupStopsAtTheMatchupsFirstAndLastDay(t *testing.T) {
+	inWeek1 := func(m tea.Model) tea.Model {
+		one := m.(model)
+		one.league.val.ScoringPeriodID, one.league.val.Status.CurrentMatchupPeriod = 3, 1
+		return one
+	}
+	page, _ := dayPage(t)
+	tests := []struct {
+		name  string
+		m     tea.Model
+		key   tea.KeyPressMsg
+		steps int
+		label string
+	}{
+		{"first day", page, leftKey, 2, "Mon Nov 16"},
+		{"last day", page, rightKey, 4, "Sun Nov 22"},
+		{"first day of the season", inWeek1(page), leftKey, 2, "Tue Oct 20"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := tt.m
+			for range tt.steps {
+				m = step(m, tt.key)
+			}
+			m, cmd := m.Update(tt.key)
+			if cmd != nil {
+				t.Error("a step past the end started a fetch")
+			}
+			if got := scoreHeader(t, view(m))[1]; !strings.Contains(got, tt.label) {
+				t.Errorf("day line = %q, want it to stop at %s", words(got), tt.label)
+			}
+			checkIdle(t, m)
+		})
+	}
+}
+
+func TestMyMatchupStaysOnTodayUntilTheScheduleLoads(t *testing.T) {
+	m := myMatchupModel(t, awayMatchups()...)
+	m, cmd := m.Update(leftKey)
+	if cmd != nil {
+		t.Error("left started a fetch before the schedule loaded")
+	}
+	checkScores(t, view(m), awayHeader, todayRows)
+}
+
+func TestLateDayDoesNotReplaceTheDayShown(t *testing.T) {
+	m, _ := dayPage(t)
+	m, yesterday := m.Update(leftKey)
+	m = press(m, rightKey)
+	m, tomorrow := m.Update(rightKey)
+	m = landAll(m, tomorrow)
+	before := viewMyMatchup(m.(model))
+	if !strings.Contains(before, "My Tomorrow Guy") {
+		t.Fatalf("tomorrow's lineup is not showing:\n%s", before)
+	}
+	m = landAll(m, yesterday)
+	if got := viewMyMatchup(m.(model)); got != before {
+		t.Errorf("yesterday landed late and changed tomorrow's page from\n%s\nto\n%s", before, got)
+	}
+	checkIdle(t, m)
+
+	// Its data was kept, so going back shows it while it is fetched again.
+	m = press(m, leftKey, leftKey)
+	checkScores(t, view(m), yesterdayHeader, yesterdayRows)
+}
+
+func TestFailedDayShowsItsErrorUntilARefreshLoadsIt(t *testing.T) {
+	m, srv := dayPage(t)
+	srv.down = true
+	m = step(m, leftKey)
+	got := view(m)
+	checkScores(t, got, yesterdayHeader, []string{"Could not load Tue Nov 17:"})
+	if !strings.Contains(got, "ESPN is down") {
+		t.Errorf("the page does not say why the day failed:\n%s", got)
+	}
+	checkIdle(t, m)
+	checkScores(t, view(press(m, rightKey)), awayHeader, todayRows)
+
+	srv.down = false
+	idle := m.(model)
+	idle.lastFull = time.Now().Add(-manualGap)
+	m = press(idle, tea.KeyPressMsg{Code: 'r', Text: "r"})
+	m, _ = m.Update(fetched[[]espn.Game]{at: time.Now()})
+	m, cmd := m.Update(fetched[espn.League]{at: time.Now(), val: matchupLeague()})
+	m = landAll(m, cmd)
+	checkScores(t, view(m), yesterdayHeader, yesterdayRows)
+	checkIdle(t, m)
+}
+
+func TestShownDayFollowsTheLeagueWhenItMovesOn(t *testing.T) {
+	leagueOn := func(day, period int) fetched[espn.League] {
+		l := matchupLeague()
+		l.ScoringPeriodID, l.Status.CurrentMatchupPeriod = day, period
+		return fetched[espn.League]{at: time.Now(), val: l}
+	}
+	dayLine := func(m tea.Model) string { return words(scoreHeader(t, view(m))[1]) }
+
+	m, _ := dayPage(t)
+	m = step(m, leftKey)
+	if m, _ = m.Update(leagueOn(35, 6)); dayLine(m) != "0.0 today today 0.0" {
+		t.Errorf("day line in the next matchup = %q, want today", dayLine(m))
+	}
+
+	// Tomorrow becomes today, and the page then follows today.
+	m, _ = dayPage(t)
+	m = step(m, rightKey)
+	for _, day := range []int{31, 32} {
+		if m, _ = m.Update(leagueOn(day, 5)); dayLine(m) != "0.0 today today 0.0" {
+			t.Errorf("day line on day %d = %q, want today", day, dayLine(m))
+		}
+	}
 }
 
 func TestMyMatchupShowsLeagueError(t *testing.T) {

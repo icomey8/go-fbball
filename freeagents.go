@@ -109,15 +109,11 @@ func (m model) freeAgentRows() []faRow {
 
 // pickupDays is the first and last day of the current matchup that a
 // player added now would score on: from the league's transaction day to
-// the end of the matchup's last schedule week. ok is false until the
-// schedule loads.
+// the matchup's last day. ok is false until the league and schedule load.
 func (m model) pickupDays() (first, last int, ok bool) {
 	l := m.league.val
-	weeks := l.Settings.ScheduleSettings.MatchupPeriods[l.Status.CurrentMatchupPeriod]
-	if m.schedule.asOf.IsZero() || len(weeks) == 0 {
-		return 0, 0, false
-	}
-	return max(l.ScoringPeriodID, l.Status.TransactionScoringPeriod), m.schedule.val.WeekEnd(weeks[len(weeks)-1]), true
+	_, last, ok = m.matchupDays()
+	return max(l.ScoringPeriodID, l.Status.TransactionScoringPeriod), last, ok
 }
 
 // selectedFreeAgent is the row under the cursor, and false when no free

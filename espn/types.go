@@ -309,6 +309,11 @@ type ProSchedule struct {
 	Days map[int][]int // the days each pro team plays on, in order
 }
 
+// Date is the calendar date of a scoring period (day), midnight Eastern.
+func (s ProSchedule) Date(day int) time.Time {
+	return s.Day1.In(Eastern).AddDate(0, 0, day-1)
+}
+
 // WeekEnd is the last day of a schedule week: a Sunday, the first one on
 // or after day 1 for week 1, and seven days later for each week after.
 func (s ProSchedule) WeekEnd(week int) int {
