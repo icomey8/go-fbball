@@ -493,6 +493,30 @@ func TestNBAGamesParsesStartAndState(t *testing.T) {
 	}
 }
 
+func TestNBAGamesOnAsksForItsDate(t *testing.T) {
+	var query string
+	c := serverClient(t, func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
+		w.Write([]byte(`{"events": [{"id": "1", "date": "2026-11-18T00:30Z", "status": {"type": {"state": "post"}}}]}`))
+	})
+	c.ScoreboardURL = c.BaseURL
+	// Day 29 is after the clocks go back, so it is not 28 times 24 hours on.
+	s := ProSchedule{Day1: time.Date(2026, 10, 20, 0, 0, 0, 0, Eastern)}
+	games, err := c.NBAGamesOn(context.Background(), s.Date(29))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if query != "dates=20261117" {
+		t.Errorf("query for a day = %q, want dates=20261117", query)
+	}
+	if len(games) != 1 || games[0].State != GameFinal {
+		t.Errorf("games = %+v, want the one final game", games)
+	}
+	if _, err := c.NBAGames(context.Background()); err != nil || query != "" {
+		t.Errorf("query for today = %q (err %v), want none", query, err)
+	}
+}
+
 // The summary fixture is a finished game, POR at CHA, where the last five
 // players on the floor for each team are active.
 func TestOnCourtFromSummaryFixture(t *testing.T) {

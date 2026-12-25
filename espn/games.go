@@ -27,7 +27,7 @@ const (
 	GameFinal
 )
 
-// Game is one NBA game on today's scoreboard.
+// Game is one NBA game on the scoreboard.
 type Game struct {
 	ID     string // ESPN event id, the key for OnCourt
 	Start  time.Time
@@ -50,6 +50,16 @@ var breaks = map[string]bool{"STATUS_HALFTIME": true, "STATUS_END_PERIOD": true}
 
 // NBAGames returns today's NBA games from the public scoreboard.
 func (c *Client) NBAGames(ctx context.Context) ([]Game, error) {
+	return c.scoreboardGames(ctx, c.ScoreboardURL)
+}
+
+// NBAGamesOn returns the NBA games on date's calendar day.
+func (c *Client) NBAGamesOn(ctx context.Context, date time.Time) ([]Game, error) {
+	return c.scoreboardGames(ctx, c.ScoreboardURL+"?"+url.Values{"dates": {date.Format("20060102")}}.Encode())
+}
+
+// scoreboardGames fetches the scoreboard at u and returns its games.
+func (c *Client) scoreboardGames(ctx context.Context, u string) ([]Game, error) {
 	var out struct {
 		Events []struct {
 			ID     string `json:"id"`
@@ -71,7 +81,7 @@ func (c *Client) NBAGames(ctx context.Context) ([]Game, error) {
 			} `json:"competitions"`
 		} `json:"events"`
 	}
-	if err := c.getPublic(ctx, c.ScoreboardURL, "scoreboard", &out); err != nil {
+	if err := c.getPublic(ctx, u, "scoreboard", &out); err != nil {
 		return nil, err
 	}
 	games := make([]Game, len(out.Events))

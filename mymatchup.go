@@ -1,38 +1,138 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
+	"sync"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"fbball_tui/espn"
 )
 
+// dayScores is what My Matchup shows for a day other than today: that
+// day's lineups and NBA games.
+type dayScores struct {
+	day      int
+	matchups []espn.Matchup
+	games    []espn.Game
+}
+
+// viewMyMatchup is the score header, which is always live, above the
+// lineups of the day shown.
 func viewMyMatchup(m model) string {
 	return render(m.league, "league", func(league espn.League) string {
 		return render(m.matchups, "matchups", func(matchups []espn.Matchup) string {
-			mine, theirs, ok := myMatchup(matchups, myTeamID(league, m.client.Creds.SWID))
+			myID := myTeamID(league, m.client.Creds.SWID)
+			mine, theirs, ok := myMatchup(matchups, myID)
 			if !ok {
 				return "Your team has no matchup this week.\n"
 			}
-			return m.headToHead(league, mine, theirs)
+			header := m.scoreHeader(league, mine, theirs)
+			day := m.shownDay()
+			if day == league.ScoringPeriodID {
+				return header + m.lineups(mine, theirs, day, m.games.val, m.onCourt.val)
+			}
+			return header + render(m.days[day], m.dayLabel(day), func(d dayScores) string {
+				mine, theirs, _ := myMatchup(d.matchups, myID)
+				return m.lineups(mine, theirs, day, d.games, nil)
+			})
 		})
 	})
 }
 
-// matchupHints is My Matchup's footer key: hold w for the week's points,
-// or, in a terminal without key release events, press w to switch.
+// matchupDays is the first and last day of the current matchup, which
+// spans one or more schedule weeks. ok is false until the league and
+// schedule load.
+func (m model) matchupDays() (first, last int, ok bool) {
+	l := m.league.val
+	weeks := l.Settings.ScheduleSettings.MatchupPeriods[l.Status.CurrentMatchupPeriod]
+	if m.schedule.asOf.IsZero() || len(weeks) == 0 {
+		return 0, 0, false
+	}
+	s := m.schedule.val
+	// Week 1 is short: the season starts partway through it, on day 1.
+	first = max(1, s.WeekEnd(weeks[0]-1)+1)
+	return first, s.WeekEnd(weeks[len(weeks)-1]), true
+}
+
+// shownDay is the day My Matchup shows: m.day, or today when m.day is 0 or
+// belongs to a matchup that is over.
+func (m model) shownDay() int {
+	first, last, ok := m.matchupDays()
+	if !ok || m.day < first || m.day > last {
+		return m.league.val.ScoringPeriodID
+	}
+	return m.day
+}
+
+// showDay switches My Matchup to day. Today is already loaded; any other
+// day is fetched, and the fetch is counted in the round.
+func (m *model) showDay(day int) tea.Cmd {
+	league := m.league.val
+	if day == league.ScoringPeriodID {
+		m.day = 0
+		return nil
+	}
+	m.day = day
+	m.pending++
+	client, date := m.client, m.schedule.val.Date(day)
+	return fetch(func(ctx context.Context) (dayScores, error) {
+		// day is set even when a request fails, so the error shows on its
+		// own day.
+		d := dayScores{day: day}
+		var matchupsErr, gamesErr error
+		var wg sync.WaitGroup
+		wg.Go(func() { d.matchups, matchupsErr = client.BoxScores(ctx, league.Status.CurrentMatchupPeriod, day) })
+		wg.Go(func() { d.games, gamesErr = client.NBAGamesOn(ctx, date) })
+		wg.Wait()
+		return d, errors.Join(matchupsErr, gamesErr)
+	})
+}
+
+// dayLabel names a day: "today", or its date, like "Wed Dec 23".
+func (m model) dayLabel(day int) string {
+	if day == m.league.val.ScoringPeriodID {
+		return "today"
+	}
+	return m.schedule.val.Date(day).Format("Mon Jan 2")
+}
+
+// matchupKeys handles My Matchup's keys: left and right step the day shown,
+// stopping at the matchup's first and last day.
+func matchupKeys(m model, key string) (next model, cmd tea.Cmd, handled bool) {
+	day := m.shownDay()
+	switch key {
+	case "left", "h":
+		day--
+	case "right", "l":
+		day++
+	default:
+		return m, nil, false
+	}
+	if first, last, ok := m.matchupDays(); ok && day >= first && day <= last {
+		cmd = m.showDay(day)
+	}
+	return m, cmd, true
+}
+
+// matchupHints are My Matchup's footer keys: the arrows step the day, and
+// holding w shows the week's points, or, in a terminal without key release
+// events, pressing w switches between the week and the day.
 func matchupHints(m model) []keyHint {
+	w := keyHint{"w", "week"}
 	switch {
 	case m.keyReleases:
-		return []keyHint{{"hold w", "week"}}
+		w = keyHint{"hold w", "week"}
 	case m.showWeek:
-		return []keyHint{{"w", "today"}}
+		w = keyHint{"w", m.dayLabel(m.shownDay())}
 	}
-	return []keyHint{{"w", "week"}}
+	return []keyHint{{"← →", "day"}, w}
 }
 
 // myMatchup is my side of this week's matchup and the opponent's, which is
@@ -62,8 +162,8 @@ type matchupRow struct {
 }
 
 // matchupRows is a side's lineup in slot order with each player's points
-// today or this week. A player has no points today until his game tips
-// off. ESPN's RosterForMatchupPeriod holds only the players who scored in
+// that day or this week. A player has no points for a day until his game
+// tips off. ESPN's RosterForMatchupPeriod holds only the players who scored in
 // the matchup, so a player missing from it has no points this week.
 func matchupRows(s espn.MatchupSide, scoringPeriod int, week bool) []matchupRow {
 	weekPoints := map[int]float64{}
@@ -139,45 +239,54 @@ var (
 	winner      = green.Bold(true)
 )
 
-func (m model) headToHead(league espn.League, mine espn.MatchupSide, theirs *espn.MatchupSide) string {
-	today := league.ScoringPeriodID
+// scoreHeader is the team names and week scores, each side's points on the
+// day shown, and the tug bar.
+func (m model) scoreHeader(league espn.League, mine espn.MatchupSide, theirs *espn.MatchupSide) string {
+	day := m.shownDay()
+	label := m.dayLabel(day)
 	var b strings.Builder
-	myScore, myToday := oneDecimal(mine.TotalPointsLive), oneDecimal(mine.PointsByScoringPeriod[today])+" today"
+	myScore, myDay := oneDecimal(mine.TotalPointsLive), oneDecimal(mine.PointsByScoringPeriod[day])+" "+label
 	b.WriteString(accent.Render(fmt.Sprintf("%-*s%s", myHalf-len(myScore), cut(teamName(league.Teams, mine.TeamID), myHalf-len(myScore)-1), myScore)))
 	if theirs == nil {
 		b.WriteString(strings.Repeat(" ", centerWidth) + faint.Render(fmt.Sprintf("%*s", theirHalf, "Bye this week")) + "\n")
-		b.WriteString(faint.Render(fmt.Sprintf("%*s", myHalf, myToday)) + "\n")
+		b.WriteString(faint.Render(fmt.Sprintf("%*s", myHalf, myDay)) + "\n")
 	} else {
-		theirScore, theirToday := oneDecimal(theirs.TotalPointsLive), "today "+oneDecimal(theirs.PointsByScoringPeriod[today])
+		theirScore, theirDay := oneDecimal(theirs.TotalPointsLive), label+" "+oneDecimal(theirs.PointsByScoringPeriod[day])
 		b.WriteString(strings.Repeat(" ", centerWidth) +
 			theirAccent.Render(fmt.Sprintf("%s%*s", theirScore, theirHalf-len(theirScore), cut(teamName(league.Teams, theirs.TeamID), theirHalf-len(theirScore)-1))) + "\n")
-		b.WriteString(faint.Render(fmt.Sprintf("%*s", myHalf, myToday)) + strings.Repeat(" ", centerWidth) + faint.Render(theirToday) + "\n")
+		b.WriteString(faint.Render(fmt.Sprintf("%*s", myHalf, myDay)) + strings.Repeat(" ", centerWidth) + faint.Render(theirDay) + "\n")
 		b.WriteString(tug(mine.TotalPointsLive, theirs.TotalPointsLive) + "\n")
 	}
+	return b.String()
+}
 
-	myRows := matchupRows(mine, today, m.showWeek)
+// lineups is both sides' lineups on day, paired slot by slot. games are
+// that day's NBA games.
+func (m model) lineups(mine espn.MatchupSide, theirs *espn.MatchupSide, day int, games []espn.Game, onCourt map[int]bool) string {
+	myRows := matchupRows(mine, day, m.showWeek)
 	var theirRows []matchupRow
 	if theirs != nil {
-		theirRows = matchupRows(*theirs, today, m.showWeek)
+		theirRows = matchupRows(*theirs, day, m.showWeek)
 	}
-	games := map[int]espn.Game{}
-	for _, g := range m.games.val {
+	gameOf := map[int]espn.Game{} // by pro team
+	for _, g := range games {
 		for _, t := range g.Teams {
-			games[t] = g
+			gameOf[t] = g
 		}
 	}
 	tag := func(r *matchupRow, mirror bool) string {
 		if r == nil {
 			return ""
 		}
-		g, ok := games[r.proTeam]
+		g, ok := gameOf[r.proTeam]
 		if !ok || r.section == ir {
 			return ""
 		}
-		return gameTag(g, m.onCourt.val, r.player, mirror)
+		return gameTag(g, onCourt, r.player, mirror)
 	}
 	labels := map[section]string{bench: "Bench", ir: "Injured reserve"}
 	current := starters
+	var b strings.Builder
 	for _, p := range pairs(myRows, theirRows) {
 		row := p[0]
 		if row == nil {
