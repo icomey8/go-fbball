@@ -6,6 +6,7 @@ A terminal app for an ESPN fantasy basketball league. It shows your matchup, ros
 
 | Key | What it does |
 | --- | --- |
+| `?` | Show or hide the current page's keys in the bottom bar, which starts hidden |
 | `tab`, `shift+tab` | Next or previous tab |
 | `1`-`4` | Jump to a tab |
 | `r` | Refresh now, at most once every 15 seconds |

@@ -365,8 +365,8 @@ func TestHoldingMarksThePlayerAndFadesSlotsHeCantTake(t *testing.T) {
 func TestEscCancelsAHoldAndQuitsOtherwise(t *testing.T) {
 	_, srv := newESPNServer(t, 200, executed)
 	m, _ := pressAll(lineupPage(t, srv), enterKey)
-	_, footer := headerAndFooter(m)
-	if !strings.Contains(words(footer), "esc cancel") {
+	footer := keyList(m)
+	if !strings.Contains(footer, "esc cancel") {
 		t.Errorf("footer while holding = %q, want esc cancel", footer)
 	}
 	m, cmd := m.Update(escKey)
@@ -415,14 +415,14 @@ func TestFailedMoveShowsESPNsReasonInRed(t *testing.T) {
 func TestRosterFooterAddsLineupKeysAndFits(t *testing.T) {
 	_, srv := newESPNServer(t, 200, executed)
 	m := lineupPage(t, srv)
-	_, footer := headerAndFooter(m)
-	if got, want := words(footer), "↑↓ select enter move tab next 1-4 jump r refresh q quit"; got != want {
+	footer := keyList(m)
+	if got, want := footer, "? hide ↑↓ select enter move tab next 1-4 jump r refresh q quit"; got != want {
 		t.Errorf("My Roster footer = %q, want %q", got, want)
 	}
 	m, _ = pressAll(m, enterKey)
-	checkFits(t, m.View().Content, 30)
-	_, footer = headerAndFooter(openTab(m, "League"))
-	if got, want := words(footer), "tab next 1-4 jump r refresh q quit"; got != want {
+	checkFits(t, press(m, keys("?")...).View().Content, 30)
+	footer = keyList(openTab(m, "League"))
+	if got, want := footer, "? hide tab next 1-4 jump r refresh q quit"; got != want {
 		t.Errorf("League footer = %q, want %q", got, want)
 	}
 }
