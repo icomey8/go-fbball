@@ -1032,35 +1032,33 @@ func statLine(id string, gp, fpts float64, avg espn.StatLine) espn.StatSplit {
 	return espn.StatSplit{ID: id, AppliedAverage: fpts, Stats: espn.StatLine{statGamesPlayed: gp}, AverageStats: avg}
 }
 
-func TestFreeAgentCardShowsTheChosenSplitsStatline(t *testing.T) {
+func TestFreeAgentCardLeadsWithFantasyPointsThenHisBoxScore(t *testing.T) {
 	center := freeAgent("Aday Mara", []int{atC}, 25, 30.8,
-		statLine("002027", 21, 28.75, espn.StatLine{40: 23.62, 0: 11.1, 6: 8, 3: 2, 2: 0.24, 1: 1.8, 11: 1.6, 19: 0.6314, 20: 0.544, 17: 0}),
-		espn.StatSplit{ID: "032027"},
-		statLine("022027", 7, 38, espn.StatLine{40: 30, 0: 15, 6: 10, 3: 3, 2: 1, 1: 2, 11: 2, 19: 0.7, 20: 1, 17: 1}),
+		statLine("002027", 21, 28.75, espn.StatLine{40: 23.62, 0: 11.1, 6: 8, 3: 2, 2: 0.24, 1: 1.8, 11: 1.6, 19: 0.6314, 20: 1, 17: 0}),
 	)
 	center.Player.InjuryStatus = "DAY_TO_DAY"
-	m := freeAgentsPage(t, nil, center)
-	got := card(m)
+	got := card(freeAgentsPage(t, nil, center))
+	for i, line := range got {
+		got[i] = strings.Trim(line, "─ ")
+	}
 	want := []string{
 		"Aday Mara DTD",
 		"C · OKC · 30.8% owned",
-		"Season L30 L15 L7",
-		"GP 21 MIN 23.6 FPTS 28.8",
-		"PTS 11.1 REB 8.0 AST 2.0",
-		"STL 0.2 BLK 1.8 TO 1.6",
-		"FG% .631 FT% .544 3PM 0.0",
+		"28.8 FPTS 23.6 min",
+		"Per game",
+		"11.1 PTS 8.0 REB 2.0 AST",
+		"0.2 STL 1.8 BLK 0.0 3PM",
+		".631 FG% 1.00 FT% 1.6 TO",
 	}
 	if !slices.Equal(got[:min(len(got), len(want))], want) {
 		t.Errorf("card:\n%s\nwant it to start:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if got := card(press(m, keys("t")...)); !slices.Contains(got, "No games in this window") {
-		t.Errorf("L30 has no games, card:\n%s", strings.Join(got, "\n"))
-	}
-	got = card(press(m, keys("tt")...))
-	for _, line := range []string{"GP 7 MIN 30.0 FPTS 38.0", "FG% .700 FT% 1.000 3PM 1.0"} {
-		if !slices.Contains(got, line) {
-			t.Errorf("L15 card is missing %q:\n%s", line, strings.Join(got, "\n"))
-		}
+}
+
+func TestFreeAgentCardSaysWhenHeHasNotPlayedThisSeason(t *testing.T) {
+	unplayed := freeAgent("Hurt Center", []int{atC}, 25, 30, espn.StatSplit{ID: "002027"})
+	if got := card(freeAgentsPage(t, nil, unplayed)); !slices.Contains(got, "No games this season") {
+		t.Errorf("card:\n%s\nwant No games this season", strings.Join(got, "\n"))
 	}
 }
 
@@ -1086,7 +1084,7 @@ func TestWouldReplaceListsSamePositionPlayersLowestAverageFirst(t *testing.T) {
 	}
 	m := freeAgentsPage(t, mine, freeAgent("Pickup Center", []int{atC}, 25, 30, split("002027", 28.8)))
 	got := card(m)
-	i := slices.Index(got, "Would replace · season Avg")
+	i := slices.IndexFunc(got, func(line string) bool { return strings.Contains(line, "Would replace · season Avg") })
 	if i < 0 {
 		t.Fatalf("card has no Would replace:\n%s", strings.Join(got, "\n"))
 	}
@@ -1098,7 +1096,7 @@ func TestWouldReplaceListsSamePositionPlayersLowestAverageFirst(t *testing.T) {
 
 func TestFreeAgentsFooterListsThePageKeys(t *testing.T) {
 	_, footer := headerAndFooter(freeAgentsPage(t, nil, numbered(1)...))
-	if !strings.HasPrefix(words(footer), "↑↓ select p pos s sort t stats tab next") {
+	if !strings.HasPrefix(words(footer), "↑↓ select p pos s sort tab next") {
 		t.Errorf("footer = %q, want the page keys before the keys every page has", footer)
 	}
 }
