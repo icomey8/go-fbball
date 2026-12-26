@@ -11,7 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"fbball_tui/espn"
+	"postup/espn"
 )
 
 func viewRoster(m model) string {

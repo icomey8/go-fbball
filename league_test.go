@@ -8,7 +8,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"fbball_tui/espn"
+	"postup/espn"
 )
 
 // TestLeagueBoxKeepsItsBorders checks that every row of the League box is

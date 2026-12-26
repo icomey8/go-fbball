@@ -7,7 +7,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"fbball_tui/espn"
+	"postup/espn"
 )
 
 // The League box is three borders, two margins per panel, and the two

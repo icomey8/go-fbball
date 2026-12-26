@@ -1,4 +1,4 @@
-module fbball_tui
+module postup
 
 go 1.27.1
 
