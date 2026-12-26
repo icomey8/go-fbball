@@ -12,7 +12,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"fbball_tui/espn"
+	"postup/espn"
 )
 
 // snapshotVersion changes whenever a snapshot field changes, so a file
@@ -46,7 +46,7 @@ func snapshotPath(leagueID, season int) string {
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(dir, "fbball_tui", fmt.Sprintf("%d-%d.json", leagueID, season))
+	return filepath.Join(dir, "postup", fmt.Sprintf("%d-%d.json", leagueID, season))
 }
 
 // loadSnapshot returns false for a missing, unreadable, or wrong-version

@@ -15,7 +15,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"fbball_tui/espn"
+	"postup/espn"
 )
 
 const freeAgentLimit = 50

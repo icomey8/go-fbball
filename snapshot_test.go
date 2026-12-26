@@ -14,7 +14,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"fbball_tui/espn"
+	"postup/espn"
 )
 
 // evening is 8pm Eastern, well clear of the day boundary.

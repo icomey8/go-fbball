@@ -1,4 +1,4 @@
-// Command fbball_tui is a terminal app for an ESPN fantasy basketball
+// Command postup is a terminal app for an ESPN fantasy basketball
 // league: it shows the league, and it sets the user's lineup for today.
 package main
 
@@ -15,7 +15,7 @@ import (
 	"charm.land/lipgloss/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 
-	"fbball_tui/espn"
+	"postup/espn"
 )
 
 func main() {

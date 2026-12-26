@@ -7,7 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"fbball_tui/espn"
+	"postup/espn"
 )
 
 // editStep is where the user is in moving a player on My Roster.

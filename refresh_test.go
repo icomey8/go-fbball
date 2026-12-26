@@ -15,7 +15,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"fbball_tui/espn"
+	"postup/espn"
 )
 
 func TestWaitFollowsGamesAndTheFullRound(t *testing.T) {

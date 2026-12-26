@@ -1,4 +1,4 @@
-# fbball_tui
+# postup
 
 A terminal app for an ESPN fantasy basketball league. It shows your matchup, roster, free agents, every matchup, and the standings, and it sets today's lineup from the My Roster tab.
 

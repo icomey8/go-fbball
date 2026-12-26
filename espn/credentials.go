@@ -9,6 +9,8 @@ import (
 	"github.com/zalando/go-keyring"
 )
 
+// KeychainService keeps the app's old name, so credentials saved before the
+// rename to postup still load.
 const KeychainService = "fbball_tui"
 
 type Credentials struct {

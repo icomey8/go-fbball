@@ -10,7 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"fbball_tui/espn"
+	"postup/espn"
 )
 
 // freeAgentLimit is how many free agents the page fetches: enough that a
